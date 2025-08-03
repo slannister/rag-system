@@ -5,4 +5,4 @@ markdownFile/
 rag_logs/
 .venv/
 __pycache__/
-.DS_Store/
+.DS_Store
