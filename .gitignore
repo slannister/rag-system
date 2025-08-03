@@ -1,0 +1,7 @@
+品質文件/
+chroma_store_Qwen_Qwen3-Embedding-0.6B/
+chunkFile/
+markdownFile/
+rag_logs/
+.venv/
+__pycache__/
