@@ -53,12 +53,25 @@ def main():
     """
     print("--- 啟動 RAG 流程 ---")
     
-    # 假設您的 Markdown 檔案位於 'markdownFile/' 目錄下
-    file_path = "./markdownFile/KTL-QM-01_管理政策.md"
-
     # 1. 載入並切分文件
-    docs_split = load_and_split_documents_markdown_indent(file_path)
-    if not docs_split:
+    # 假設您的 Markdown 檔案位於 'markdownFile/' 目錄下
+    # file_path = "./markdownFile/KTL-QM-01_管理政策.md"
+    # docs_split = load_and_split_documents_markdown_indent(file_path)
+    # if not docs_split:
+    #     return
+
+    all_docs = []
+    folder_path = "./markdownFile/"
+
+    for filename in os.listdir(folder_path):
+        if filename.endswith(".md"):
+            file_path = os.path.join(folder_path, filename)
+            print(f"載入文件：{filename}")
+            docs = load_and_split_documents_markdown_indent(file_path)
+            all_docs.extend(docs)
+
+    if not all_docs:
+        print("⚠️ 沒有載入任何文件")
         return
 
     # 2. 獲取嵌入模型
@@ -66,10 +79,15 @@ def main():
     if not embeddings:
         return
         
-    # 3. 載入或創建向量資料庫
-    vector_store = load_or_create_vector_store(docs_split, 
+    # # 3. 載入或創建向量資料庫
+    # vector_store = load_or_create_vector_store(docs_split, 
+    #                                            embeddings, 
+    #                                            model_name=model_name)
+    
+    vector_store = load_or_create_vector_store(all_docs, 
                                                embeddings, 
                                                model_name=model_name)
+
     if not vector_store:
         return
 

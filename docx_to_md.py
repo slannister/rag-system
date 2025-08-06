@@ -59,7 +59,11 @@ def convert_docx_to_md(docx_path, md_path):
 if __name__ == "__main__":
     # 設定您的 Word 檔案路徑和輸出的 Markdown 檔案路徑
     # 請將 'your_document.docx' 替換為您實際的檔案名稱
-    input_docx_file = "/Users/chiaying/rag-project/品質文件/一階文件/KTL-QM-01_管理政策.docx"
-    output_md_file = "/Users/chiaying/rag-project/markdownFile/KTL-QM-01_管理政策.md"
+    for folder in os.listdir("/Users/chiaying/rag-project/品質文件/"):
+        if folder != ".DS_Store":
+            for file in os.listdir(os.path.join("/Users/chiaying/rag-project/品質文件/", folder)):
+                if file.endswith('.docx'):
+                    input_docx_file = os.path.join("/Users/chiaying/rag-project/品質文件/", folder, file)
+                    output_md_file = f"/Users/chiaying/rag-project/markdownFile/{file.replace(".docx", "")}.md"
 
-    convert_docx_to_md(input_docx_file, output_md_file)
+                    convert_docx_to_md(input_docx_file, output_md_file)
