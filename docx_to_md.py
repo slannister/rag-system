@@ -57,14 +57,9 @@ def convert_docx_to_md(docx_path, md_path):
         print(f"發生未知錯誤：{e}")
 
 if __name__ == "__main__":
-    # --- 使用範例 ---
     # 設定您的 Word 檔案路徑和輸出的 Markdown 檔案路徑
     # 請將 'your_document.docx' 替換為您實際的檔案名稱
     input_docx_file = "/Users/chiaying/rag-project/品質文件/一階文件/KTL-QM-01_管理政策.docx"
     output_md_file = "/Users/chiaying/rag-project/markdownFile/KTL-QM-01_管理政策.md"
-
-    # 如果您想讓使用者輸入檔案路徑，可以解除註解以下兩行
-    # input_docx_file = input("請輸入 Word 檔案的路徑 (.docx)：")
-    # output_md_file = input("請輸入輸出的 Markdown 檔案路徑 (.md)：")
 
     convert_docx_to_md(input_docx_file, output_md_file)

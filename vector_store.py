@@ -4,13 +4,12 @@ from langchain_community.embeddings import HuggingFaceBgeEmbeddings
 from langchain_community.vectorstores import Chroma
 import torch
 
-def get_embeddings(model_name: str = "shibing624/text2vec-base-chinese"):
+def get_embeddings(model_name):
     """
     獲取 HuggingFace 嵌入模型。
 
     Args:
-        model_name (str): HuggingFace 模型的名稱，預設為 shibing624/text2vec-base-chinese。
-                         您只需修改此參數，即可切換到其他中文嵌入模型。
+        model_name (str): HuggingFace 模型的名稱，您只需修改此參數，即可切換到其他中文嵌入模型。
 
     Returns:
         HuggingFaceEmbeddings: 嵌入模型實例。
@@ -19,17 +18,13 @@ def get_embeddings(model_name: str = "shibing624/text2vec-base-chinese"):
     print(f"正在載入或下載嵌入模型：{model_name}...")
     try:
         if model_name == "BAAI/bge-large-zh-v1.5":
-            embeddings = HuggingFaceBgeEmbeddings(model_name=model_name,
+            embeddings = HuggingFaceBgeEmbeddings(
+                                            model_name=model_name,
                                             encode_kwargs={"normalize_embeddings": True},
                                             query_instruction="為這個句子生成表示以用於檢索：")
         else:
-            # embeddings = HuggingFaceEmbeddings(
-            #                                 model_name = model_name,
-            #                                 model_kwargs = {"torch_dtype": torch.float16}
-            #                             )
             embeddings = HuggingFaceEmbeddings(
-                                            model_name="Qwen/Qwen3-Embedding-0.6B",
-                                            # 外層的 model_kwargs 會傳給 SentenceTransformer(...)
+                                            model_name=model_name,
                                             model_kwargs={
                                                 "model_kwargs": {"torch_dtype": torch.float16}
                                             },
