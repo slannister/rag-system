@@ -33,19 +33,19 @@ def log_qa_interaction(query, retrieved_docs, answer, log_file=log_path):
         f.write(f"\n**🤖 回答：**\n{answer}\n\n---\n\n")
 
 def preview_retrieved_docs(retriever, query):
-    print(f"\n🔎 [檢索中] 使用者提問：{query}")
+    # print(f"\n🔎 [檢索中] 使用者提問：{query}")
     results = retriever.get_relevant_documents(query)
     if not results:
-        print("⚠️ 無檢索結果。")
+        # print("⚠️ 無檢索結果。")
         return
     
-    print(f"🔹 共檢索到 {len(results)} 筆資料：")
+    # print(f"🔹 共檢索到 {len(results)} 筆資料：")
     for i, doc in enumerate(results):
         score = doc.metadata.get('score', 'N/A')
         preview = doc.metadata.get('preview', doc.page_content[:80].replace('\n', ' '))
-        print(f"\n🔸 段落 {i+1}")
-        print(f"  └─ 相似度分數: {score}")
-        print(f"  └─ 摘要: {preview}...")
+        # print(f"\n🔸 段落 {i+1}")
+        # print(f"  └─ 相似度分數: {score}")
+        # print(f"  └─ 摘要: {preview}...")
 
 def main():
     """
