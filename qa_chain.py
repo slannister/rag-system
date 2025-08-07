@@ -22,7 +22,7 @@ def get_llm(model_name="Qwen/Qwen2.5-0.5B-Instruct"):
 def build_qa_chain(vector_store):
     llm = get_llm()
     
-    # ✅ Step 1: 建立問題重寫 Retriever
+    # 建立問題重寫 Retriever
     rephrase_retriever = RePhraseQueryRetriever.from_llm(
         retriever=vector_store.as_retriever(search_kwargs={"k": 200}),
         llm=llm,
@@ -35,17 +35,16 @@ def build_qa_chain(vector_store):
             )
         )
     )
-    rerank_model = HuggingFaceCrossEncoder(model_name="Qwen/Qwen3-Embedding-0.6B")
+    # 包装成 re-ranked retriever
+    rerank_model = HuggingFaceCrossEncoder(model_name="BAAI/bge-reranker-base")
     compressor = CrossEncoderReranker(model=rerank_model, top_n=5)
 
-    # 包装成 re-ranked retriever
     reranked_retriever = ContextualCompressionRetriever(
         base_retriever=rephrase_retriever,
         base_compressor=compressor
     )
 
-
-    # ✅ Step 2: 建立回答用 RetrievalQA 鏈
+    # 建立回答用 RetrievalQA 鏈
     prompt_template = prompt_template = """
         指令：你是一個高精度的文件提取與問答助理。你的唯一任務是嚴格遵循下方的處理步驟，從「來源文件」中提取資訊來回答
         「使用者問題」。
