@@ -31,7 +31,7 @@ def parse_clause_tree(lines):
     return results
 
 def load_and_split_documents_markdown_indent(file_path: str) -> list[Document]:
-    print(f"🔍 載入檔案: {file_path}")
+    # print(f"🔍 載入檔案: {file_path}")
     loader = TextLoader(file_path, encoding="utf-8")
     raw_docs = loader.load()
     if not raw_docs:
@@ -80,7 +80,7 @@ def load_and_split_documents_markdown_indent(file_path: str) -> list[Document]:
             f.write(f"Clause ID: {doc.metadata['clause_id']}\n")
             f.write(f"Preview: {doc.metadata['preview']}\n")
             f.write(f"{doc.page_content}\n\n")
-    print(f"✅ 已輸出至：{save_path}")
+    # print(f"✅ 已輸出至：{save_path}")
     return all_docs
 
 if __name__ == "__main__":
