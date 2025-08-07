@@ -4,6 +4,9 @@ from langchain_community.llms import HuggingFacePipeline
 from langchain.chains import RetrievalQA, LLMChain
 from langchain_core.prompts import PromptTemplate
 from langchain.retrievers import RePhraseQueryRetriever
+from langchain.retrievers import ContextualCompressionRetriever
+from langchain.retrievers.document_compressors import CrossEncoderReranker
+from langchain_community.cross_encoders import HuggingFaceCrossEncoder
 
 def get_llm(model_name="Qwen/Qwen2.5-0.5B-Instruct"):
     device = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -21,7 +24,7 @@ def build_qa_chain(vector_store):
     
     # ✅ Step 1: 建立問題重寫 Retriever
     rephrase_retriever = RePhraseQueryRetriever.from_llm(
-        retriever=vector_store.as_retriever(search_kwargs={"k": 5}),
+        retriever=vector_store.as_retriever(search_kwargs={"k": 200}),
         llm=llm,
         prompt=PromptTemplate(
             input_variables=["question"],
@@ -32,10 +35,19 @@ def build_qa_chain(vector_store):
             )
         )
     )
+    rerank_model = HuggingFaceCrossEncoder(model_name="Qwen/Qwen3-Embedding-0.6B")
+    compressor = CrossEncoderReranker(model=rerank_model, top_n=5)
+
+    # 包装成 re-ranked retriever
+    reranked_retriever = ContextualCompressionRetriever(
+        base_retriever=rephrase_retriever,
+        base_compressor=compressor
+    )
+
 
     # ✅ Step 2: 建立回答用 RetrievalQA 鏈
     prompt_template = prompt_template = """
-        指令：你是一個高精度的資訊提取與問答助理。你的唯一任務是嚴格遵循下方的處理步驟，從「來源文件」中提取資訊來回答
+        指令：你是一個高精度的文件提取與問答助理。你的唯一任務是嚴格遵循下方的處理步驟，從「來源文件」中提取資訊來回答
         「使用者問題」。
 
         處理步驟：
@@ -68,7 +80,7 @@ def build_qa_chain(vector_store):
     qa_chain = RetrievalQA.from_chain_type(
         llm=llm,
         chain_type="stuff",
-        retriever=rephrase_retriever,
+        retriever=reranked_retriever,
         chain_type_kwargs={"prompt": PROMPT},
         return_source_documents=True
     )
