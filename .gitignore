@@ -9,3 +9,4 @@ rag_logs/
 __pycache__/
 .DS_Store
 .env
+chroma_store_*/
