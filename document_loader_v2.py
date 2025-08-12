@@ -29,7 +29,6 @@ def create_chunks_from_files(file_paths):
                 'content': content
             }
             chunks.append(chunk)
-            # print(f"成功將 '{file_path}' 載入為一個 chunk。")
 
         except Exception as e:
             print(f"讀取檔案 {file_path} 時發生錯誤: {e}")
@@ -66,8 +65,8 @@ def save_chunks_to_files(chunks, output_dir="./chunkFile"):
 
 # --- 主程式執行區塊 ---
 if __name__ == "__main__":
-    files_to_process = [os.path.join("/Users/chiaying/rag-project/clean_markdownFile", md_file)
-                         for md_file in os.listdir("/Users/chiaying/rag-project/clean_markdownFile")]
+    files_to_process = [os.path.join("./clean_markdownFile", md_file)
+                         for md_file in os.listdir("./clean_markdownFile")]
     # 執行 chunk 創建函式
     document_chunks = create_chunks_from_files(files_to_process)
 
@@ -76,7 +75,7 @@ if __name__ == "__main__":
 
     save_chunks_to_files(document_chunks)
 
-    # # (可選) 印出第一個 chunk 的部分內容來驗證
+    # 印出第一個 chunk 的部分內容來驗證
     # if document_chunks:
     #     print("\n--- 第一個 Chunk 內容預覽 ---")
     #     print(f"來源 (Source): {document_chunks[0]['source']}")
