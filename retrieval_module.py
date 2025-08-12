@@ -130,7 +130,7 @@ def load_or_create_vector_store(
         except Exception as e:
             print(f"從 '{persist_dir}' 載入失敗，正在重新創建。錯誤訊息：{e}")
             vector_store = Chroma.from_documents(
-                docs,
+                documents=docs,
                 embedding=embeddings,
                 persist_directory=persist_dir,
             )
@@ -140,7 +140,7 @@ def load_or_create_vector_store(
     else:
         print(f"找不到現有的向量資料庫，正在創建一個新的並儲存到 '{persist_dir}'...")
         vector_store = Chroma.from_documents(
-            docs,
+            documents=docs,
             embedding=embeddings,
             persist_directory=persist_dir,
         )
@@ -321,7 +321,7 @@ if __name__ == "__main__":
     print(f"Converted to {len(docs)} LangChain Documents.")
 
     # --- 參數設定 ---
-    USER_QUERY = "內部稽核應該要在什麼時候執行？"
+    USER_QUERY = "內稽應該要在什麼時候執行？"
     K1 = 1
     K2 = 3
     ENABLE_RERANKING = False
