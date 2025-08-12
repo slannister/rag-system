@@ -1,4 +1,5 @@
 from document_loader import load_and_split_documents_markdown_indent
+from document_loader_v2 import create_chunks_from_files
 from vector_store import get_embeddings, load_or_create_vector_store
 from qa_chain import build_qa_chain
 import os
@@ -42,18 +43,23 @@ def main():
     print("--- 啟動 RAG 流程 ---")
 
     all_docs = []
-    folder_path = "./markdownFile/"
+    # file_path = "./markdownFile/KTL-QM-01_管理政策.md"
+    # all_docs.extend(load_and_split_documents_markdown_indent(file_path))
 
-    for filename in os.listdir(folder_path):
-        if filename.endswith(".md"):
-            file_path = os.path.join(folder_path, filename)
-            # print(f"載入文件：{filename}")
-            docs = load_and_split_documents_markdown_indent(file_path)
-            all_docs.extend(docs)
-    if not all_docs:
-        print("⚠️ 沒有載入任何文件")
-        return
+    # folder_path = "./clean_markdownFile/"
+    # for filename in os.listdir(folder_path):
+    #     if filename.endswith(".md"):
+    #         file_path = os.path.join(folder_path, filename)
+    #         # print(f"載入文件：{file_path}")
+    #         document_chunks = load_and_split_documents_markdown_indent(file_path)
+    #         all_docs.extend(document_chunks)
 
+    files_to_process = [os.path.join("./clean_markdownFile", md_file)
+                         for md_file in os.listdir("./clean_markdownFile")]
+    # 執行 chunk 創建函式
+    document_chunks = create_chunks_from_files(files_to_process)
+    all_docs.extend(document_chunks)
+    
     # 獲取嵌入模型
     embeddings, model_name = get_embeddings(model_name="Qwen/Qwen3-Embedding-0.6B")
     vector_store = load_or_create_vector_store(all_docs, embeddings, model_name=model_name)
