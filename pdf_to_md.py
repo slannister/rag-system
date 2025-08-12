@@ -155,10 +155,10 @@ def clean_docling_markdown(md_text: str) -> str:
     return final_text
 
 if __name__ == "__main__":
-    for pdfFile in os.listdir("/Users/chiaying/rag-project/pdfFile"):    
-        input_file_path = f"/Users/chiaying/rag-project/pdfFile/{pdfFile}"
+    for pdfFile in os.listdir("./pdfFile"):    
+        input_file_path = f"./pdfFile/{pdfFile}"
         base_name = os.path.splitext(os.path.basename(input_file_path))[0]
-        output_file_path = os.path.join("/Users/chiaying/rag-project/markdownFile", f"{base_name}.md")
+        output_file_path = os.path.join("./markdownFile", f"{base_name}.md")
 
         converter = DocumentConverter()
         result = converter.convert(input_file_path)
