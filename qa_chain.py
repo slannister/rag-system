@@ -29,7 +29,8 @@ def build_qa_chain(vector_store):
         prompt=PromptTemplate(
             input_variables=["question"],
             template=(
-                "請將使用者的問題重寫為一個更清晰、完整、可用於向量檢索的查詢：\n"
+                "請將使用者的問題在不更改原本的意思下，重寫為一個更清晰且完整的句子，"
+                "可用於文件上的向量檢索的查詢，不需要再加上其他多餘的例子或建議文字：\n"
                 "User: {question}\n"
                 "Rewritten Query:"
             )
