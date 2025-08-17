@@ -200,7 +200,7 @@ def main():
 
     # ---------- 2) 參數設定 ----------
     EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
-    LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"  # 你可改 "Qwen/Qwen3-4B-Instruct-2507"
+    LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
     K1_FOR_RETRIEVAL = 1
 
     print("\n--- 正在建立文件檢索器 (Retriever) ---")
