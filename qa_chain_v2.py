@@ -50,7 +50,6 @@ def create_qa_chain(retriever, llm_model_name: str):
         temperature=0.1,      # 溫度設低一點，讓回答更具確定性
         top_p=0.95,
         repetition_penalty=1.15,
-        # do_sample=False,       
         return_full_text=False
     )
     
@@ -127,7 +126,6 @@ if __name__ == "__main__":
     
     # 用於生成答案的 LLM 模型
     LLM_GENERATION_MODEL = "Qwen/Qwen2.5-1.5B-Instruct" 
-    # LLM_GENERATION_MODEL = "Qwen/Qwen3-4B-Instruct-2507" 
 
     # --- 3. 建立檢索器 (Retriever) ---
     print("\n--- 正在建立文件檢索器 (Retriever) ---")
