@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-執行方式：
-    python qa_chat_conversational.py
-"""
-
 import os
 import sys
 import warnings
