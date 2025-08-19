@@ -4,9 +4,17 @@ from typing import List, Dict, Any
 from datetime import datetime
 
 import torch
-from langchain.schema import Document
 from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_huggingface.llms import HuggingFacePipeline
+from langchain.schema import Document, StrOutputParser
+from langchain.prompts import ChatPromptTemplate
+from transformers import AutoTokenizer, AutoModelForCausalLM, pipeline
+from sentence_transformers import CrossEncoder
+
+import warnings
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 # --- Metadata 處理函式 ---
 def _flatten_value(v: Any) -> Any:
@@ -48,7 +56,7 @@ def load_chunks_from_directory(directory_path: str) -> List[Dict[str, Any]]:
     print(f"總共載入 {len(all_chunks)} 個 chunks。\n")
     return all_chunks
 
-# --- 2. 初始化 Hugging Face 嵌入模型 ---
+# --- 2. 初始化 Hugging Face 模型 ---
 def initialize_embedding_model(model_name: str) -> HuggingFaceEmbeddings:
     print(f"正在初始化嵌入模型: '{model_name}'...")
     device = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -61,6 +69,25 @@ def initialize_embedding_model(model_name: str) -> HuggingFaceEmbeddings:
     )
     print("模型初始化成功。\n")
     return embeddings
+
+def initialize_llm_model(model_name: str) -> HuggingFacePipeline:
+    print(f"正在從 Hugging Face Hub 載入生成式 LLM: '{model_name}'...")
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    model = AutoModelForCausalLM.from_pretrained(model_name, 
+                                                 torch_dtype="auto",
+                                                 device_map="auto")
+    pipe = pipeline("text-generation", 
+                    model=model, 
+                    tokenizer=tokenizer, 
+                    max_new_tokens=256, 
+                    do_sample=False,
+                    repetition_penalty=1.1,
+                    trust_remote_code=True,
+                    return_full_text=False)
+    hf_llm = HuggingFacePipeline(pipeline=pipe)
+    print(f"生成式 LLM '{model_name}' 載入成功 (運行於: {device})。\n")
+    return hf_llm
 
 # --- 3. 創建或載入 Chroma 向量儲存庫 ---
 def create_or_load_chroma_vectorstore(
@@ -105,19 +132,17 @@ def create_or_load_chroma_vectorstore(
     return vectorstore
 
 # --- 4. 【檢索並儲存結果】 ---
-def retrieve_and_save_results(
+def retrieve_basic(
     vectorstore: Chroma,
     query: str,
-    k: int,
-    output_filepath: str
+    k: int
 ) -> Dict[str, Any]:
-    """對給定的查詢執行相似度搜尋，將包含排名等完整資訊的結果儲存到 JSON 檔案，並回傳。"""
-    print(f"正在對查詢進行檢索: '{query}'")
-    print(f"檢索前 {k} 個最相關的文件...")
-
+    """
+    執行基礎的相似度搜尋，並回傳格式化後的結果字典。
+    """
+    print(f"正在執行基礎檢索: '{query}' (Top {k})")
     results_with_scores = vectorstore.similarity_search_with_score(query, k=k)
 
-    # 格式化檢索出的文件列表
     results_list = []
     for i, (doc, score) in enumerate(results_with_scores, 1):
         results_list.append({
@@ -127,57 +152,229 @@ def retrieve_and_save_results(
             'metadata': doc.metadata
         })
 
-    # 建立包含所有資訊的頂層物件
-    final_data_to_save = {
+    # 建立包含所有資訊的頂層物件並回傳
+    final_data = {
         'query': query,
         'top_k_requested': k,
         'results': results_list
     }
+    return final_data
 
-    if not results_list:
-        print("找不到任何相關的文件。")
+def retrieve_with_rag_fusion(
+    query: str,
+    vectorstore: Chroma,
+    llm: HuggingFacePipeline,
+    k_retrieval: int,
+    top_n_final: int
+) -> Dict[str, Any]:
+    """
+    執行 'Multi-Query + RAG-Fusion' 流程，並回傳最終結果字典。
+    """
+    # --- STAGE 1 & 2: 生成查詢並獨立檢索 (邏輯不變) ---
+    print("--- [階段 1/3] 開始生成子查詢 ---")
+    template = f"""
+    你是一位頂尖的資訊檢索與搜尋意圖分析專家。你的任務是將使用者單一的原始查詢，擴展成 "10 個語義相近查詢"。
+    ---
+    #### 原始查詢：
+    {query}
+
+    #### 輸出：
+    """
+    prompt = ChatPromptTemplate.from_template(template)
+    generate_queries_chain = prompt | llm | StrOutputParser() | (lambda x: [line.strip() for line in x.split('\n') if line.strip()])
+    sub_queries = generate_queries_chain.invoke({"query": query})
+    sub_queries.append(query)
+    print("成功生成以下子查詢:")
+    for q in sub_queries:
+        print(f"{q}")
+
+    print("\n--- [階段 2/3] 開始對每個子查詢進行獨立檢索 ---")
+    all_results = [vectorstore.similarity_search(q, k=k_retrieval) for q in sub_queries]
+    print(f"已完成 {len(all_results)} 個列表的檢索。")
+
+    # --- STAGE 3: 倒數排名融合 (RRF) (邏輯不變) ---
+    print("\n--- [階段 3/3] 開始執行倒數排名融合 (RRF) ---")
+    RRF_K = 60
+    fused_scores = {}
+    for docs in all_results:
+        for rank, doc in enumerate(docs, 1):
+            if doc.page_content not in fused_scores:
+                fused_scores[doc.page_content] = {"doc": doc, "score": 0}
+            fused_scores[doc.page_content]["score"] += 1 / (RRF_K + rank)
+
+    reranked_results = sorted(fused_scores.values(), key=lambda x: x["score"], reverse=True)
+    final_docs = reranked_results[:top_n_final]
+    print(f"RRF 完成，已選出 Top {len(final_docs)} 份最相關文件。")
+
+    # --- 格式化結果 ---
+    results_list = []
+    for i, item in enumerate(final_docs, 1):
+        results_list.append({
+            'final_rank': i,
+            'rag_fusion_score': item['score'],
+            'content': item['doc'].page_content,
+            'metadata': item['doc'].metadata
+        })
+
+    final_data_to_return = {
+        'query': query,
+        'top_k_requested': top_n_final,
+        'generated_queries': sub_queries,
+        'results': results_list
+    }
     
-    # 確保 rag_logs 目錄存在
-    output_dir = "rag_logs"
+    return final_data_to_return
+
+# --- 5. Cross-Encoder 重排函式 ---
+def rerank_with_cross_encoder(
+    query: str,
+    retrieved_data: Dict[str, Any],
+    reranker: CrossEncoder,
+    top_n_final: int
+) -> Dict[str, Any]:
+    """
+    使用 Cross-Encoder 對第一階段的檢索結果進行重排。
+
+    Args:
+        query: 使用者的原始查詢。
+        retrieved_data: 從 retrieve_basic 或 retrieve_with_rag_fusion 得到的結果字典。
+        reranker: 已初始化的 CrossEncoder 模型。
+        top_n_final: 最終需要回傳的 top-N 筆結果。
+
+    Returns:
+        一個包含重排後結果的新字典。
+    """
+    print("\n--- [精排階段] 開始執行 Cross-Encoder 重排 ---")
+    
+    candidate_docs = retrieved_data.get('results', [])
+    if not candidate_docs:
+        print("沒有候選文件可供重排。")
+        return retrieved_data
+
+    # 準備 Cross-Encoder 的輸入
+    reranker_inputs = [[query, doc['content']] for doc in candidate_docs]
+    
+    # 預測相關度分數
+    scores = reranker.predict(reranker_inputs)
+    
+    # 將分數加入到文件中
+    for doc, score in zip(candidate_docs, scores):
+        doc['rerank_score'] = float(score)
+
+    # 根據 rerank_score 進行降序排序
+    sorted_candidates = sorted(candidate_docs, key=lambda x: x['rerank_score'], reverse=True)
+    
+    # 選取最終的 Top-N 結果
+    final_results = sorted_candidates[:top_n_final]
+
+    # 更新排名
+    for i, doc in enumerate(final_results, 1):
+        doc['final_rank'] = i
+    
+    print(f"重排完成，已選出 Top {len(final_results)} 份最相關文件。")
+
+    # 建立一個新的結果字典並回傳
+    reranked_data = retrieved_data.copy()
+    reranked_data['results'] = final_results
+    reranked_data['top_k_requested'] = top_n_final
+    
+    return reranked_data
+
+def save_retrieval_results(
+    data_to_save: Dict[str, Any],
+    output_filepath: str,
+    output_dir: str = "rag_logs"
+) -> None:
+    """
+    將檢索結果的字典儲存為 JSON 檔案。
+
+    Args:
+        data_to_save: 包含查詢和結果的字典。
+        output_filepath: 輸出的檔案名稱。
+        output_dir: 儲存檔案的目錄名稱。
+    """
+    if not data_to_save or not data_to_save.get('results', []):
+        print("沒有結果可以儲存。")
+        return
+
+    # 確保輸出目錄存在
     os.makedirs(output_dir, exist_ok=True)
     full_path = os.path.join(output_dir, output_filepath)
 
     # 儲存到 JSON 檔案
     try:
         with open(full_path, 'w', encoding='utf-8') as f:
-            json.dump(final_data_to_save, f, ensure_ascii=False, indent=4)
+            json.dump(data_to_save, f, ensure_ascii=False, indent=4)
         print(f"檢索結果已成功儲存至 '{full_path}'\n")
     except Exception as e:
         print(f"儲存結果失敗: {e}\n")
-
-    return final_data_to_save
 
 # --- 主程式執行流程 ---
 if __name__ == "__main__":
     # --- 參數設定 ---
     CHUNKS_DIRECTORY = "./chunkFile_2"
     PERSIST_DIRECTORY = "./chroma_db_cos" 
-    MODEL_NAME = "intfloat/multilingual-e5-large-instruct"
+    EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
+    LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+    # LLM_MODEL = "janhq/Jan-v1-4B"
+    RERANKER_MODEL = 'BAAI/bge-reranker-base'
+    RERANK = True
 
     # --- 步驟 1-3: 載入/創建向量儲存庫 ---
     chunks = load_chunks_from_directory(CHUNKS_DIRECTORY)
-    embedding_model = initialize_embedding_model(MODEL_NAME)
+    embedding_model = initialize_embedding_model(EMBEDDING_MODEL)
     vectorstore = create_or_load_chroma_vectorstore(
         persist_directory=PERSIST_DIRECTORY,
         chunks=chunks,
         embedding_model=embedding_model
     )
 
-    # --- 步驟 4: 呼叫新函式執行檢索 ---
-    user_query = "管理審查應該是什麼時候執行"
-    top_k = 50
+    llm = initialize_llm_model(LLM_MODEL)
     
+    if RERANK:
+        print(f"正在初始化 Reranker 模型: '{RERANKER_MODEL}'...")
+        reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
+
+    # --- 步驟 4: 呼叫新函式執行檢索 ---
+    user_query = "內部稽核應該要在什麼時候執行"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_filename = f"retrieval_results_{timestamp}.json"
+    
+    # 使用基礎檢索
+    TOP_K = 100
+    retrieved_data = retrieve_basic(
+            vectorstore=vectorstore,
+            query=user_query,
+            k=TOP_K
+        )
 
-    retrieved_results = retrieve_and_save_results(
-        vectorstore=vectorstore,
-        query=user_query,
-        k=top_k,
-        output_filepath=output_filename
+    # 使用 RAG-Fusion 檢索
+    # K_RETRIEVAL = 50
+    # TOP_K_FINAL = 20
+    # retrieved_data = retrieve_with_rag_fusion(
+    #     query=user_query,
+    #     vectorstore=vectorstore,
+    #     llm=llm,
+    #     k_retrieval=K_RETRIEVAL,
+    #     top_n_final=TOP_K_FINAL
+    # )
+    
+    # 預設要儲存的資料為第一階段的結果
+    data_to_save = retrieved_data
+
+    # 重排 (Rerank)
+    if RERANK:
+        TOP_N_FINAL = 10
+        reranked_data = rerank_with_cross_encoder(
+            query=user_query,
+            retrieved_data=retrieved_data,
+            reranker=reranker,
+            top_n_final=TOP_N_FINAL
+        )
+        # 將要儲存的資料更新為重排後的結果
+        data_to_save = reranked_data
+
+    save_retrieval_results(
+        data_to_save=data_to_save,
+        output_filepath=output_filename,
     )
