@@ -314,7 +314,7 @@ def save_retrieval_results(
 if __name__ == "__main__":
     # --- 參數設定 ---
     CHUNKS_DIRECTORY = "./chunkFile_2"
-    PERSIST_DIRECTORY = "./chroma_db_cos" 
+    PERSIST_DIRECTORY = "./chroma_store_cos" 
     EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
     LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
     # LLM_MODEL = "janhq/Jan-v1-4B"
