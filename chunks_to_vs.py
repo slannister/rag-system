@@ -42,7 +42,7 @@ def process_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
 # --- 1. 從目錄載入 Chunks ---
 def load_chunks_from_directory(directory_path: str) -> List[Dict[str, Any]]:
     all_chunks = []
-    print(f"從 '{directory_path}' 目錄開始載入檔案...")
+    # print(f"從 '{directory_path}' 目錄開始載入檔案...")
     if not os.path.isdir(directory_path):
         print(f"錯誤：目錄 '{directory_path}' 不存在。")
         return []
@@ -53,12 +53,12 @@ def load_chunks_from_directory(directory_path: str) -> List[Dict[str, Any]]:
                 data = json.load(f)
                 if isinstance(data, list):
                     all_chunks.extend(data)
-    print(f"總共載入 {len(all_chunks)} 個 chunks。\n")
+    # print(f"總共載入 {len(all_chunks)} 個 chunks。\n")
     return all_chunks
 
 # --- 2. 初始化 Hugging Face 模型 ---
 def initialize_embedding_model(model_name: str) -> HuggingFaceEmbeddings:
-    print(f"正在初始化嵌入模型: '{model_name}'...")
+    # print(f"正在初始化嵌入模型: '{model_name}'...")
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     model_kwargs = {'device': device}
     encode_kwargs = {'normalize_embeddings': True}
@@ -67,12 +67,11 @@ def initialize_embedding_model(model_name: str) -> HuggingFaceEmbeddings:
         model_kwargs=model_kwargs,
         encode_kwargs=encode_kwargs
     )
-    print("模型初始化成功。\n")
+    # print("模型初始化成功。\n")
     return embeddings
 
 def initialize_llm_model(model_name: str) -> HuggingFacePipeline:
-    print(f"正在從 Hugging Face Hub 載入生成式 LLM: '{model_name}'...")
-    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    # print(f"正在從 Hugging Face Hub 載入生成式 LLM: '{model_name}'...")
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     model = AutoModelForCausalLM.from_pretrained(model_name, 
                                                  torch_dtype="auto",
@@ -85,8 +84,10 @@ def initialize_llm_model(model_name: str) -> HuggingFacePipeline:
                     repetition_penalty=1.1,
                     trust_remote_code=True,
                     return_full_text=False)
+    
     hf_llm = HuggingFacePipeline(pipeline=pipe)
-    print(f"生成式 LLM '{model_name}' 載入成功 (運行於: {device})。\n")
+    # print(f"生成式 LLM '{model_name}' 載入成功\n")
+    # print(f"device set at {model.device}")
     return hf_llm
 
 # --- 3. 創建或載入 Chroma 向量儲存庫 ---
@@ -111,12 +112,12 @@ def create_or_load_chroma_vectorstore(
         return None
 
     if os.path.exists(persist_directory):
-        print(f"從 '{persist_directory}' 載入已存在的 Chroma 向量儲存庫...")
+        # print(f"從 '{persist_directory}' 載入已存在的 Chroma 向量儲存庫...")
         vectorstore = Chroma(
             persist_directory=persist_directory,
             embedding_function=embedding_model
         )
-        print("Chroma 向量儲存庫載入成功。\n")
+        # print("Chroma 向量儲存庫載入成功。\n")
         return vectorstore
     
     print(f"向量儲存庫不存在於 '{persist_directory}'，正在創建新的儲存庫...")
@@ -128,7 +129,7 @@ def create_or_load_chroma_vectorstore(
         persist_directory=persist_directory,
         collection_metadata={"hnsw:space": "cosine"}
     )
-    print(f"新的 Chroma 向量儲存庫已成功創建 (使用 Cosine Similarity) 並保存至 '{persist_directory}'。\n")
+    # print(f"新的 Chroma 向量儲存庫已成功創建 (使用 Cosine Similarity) 並保存至 '{persist_directory}'。\n")
     return vectorstore
 
 # --- 4. 【檢索並儲存結果】 ---
@@ -140,7 +141,7 @@ def retrieve_basic(
     """
     執行基礎的相似度搜尋，並回傳格式化後的結果字典。
     """
-    print(f"正在執行基礎檢索: '{query}' (Top {k})")
+    # print(f"正在執行基礎檢索: '{query}' (Top {k})")
     results_with_scores = vectorstore.similarity_search_with_score(query, k=k)
 
     results_list = []
@@ -171,7 +172,7 @@ def retrieve_with_rag_fusion(
     執行 'Multi-Query + RAG-Fusion' 流程，並回傳最終結果字典。
     """
     # --- STAGE 1 & 2: 生成查詢並獨立檢索 (邏輯不變) ---
-    print("--- [階段 1/3] 開始生成子查詢 ---")
+    # print("--- [階段 1/3] 開始生成子查詢 ---")
     template = f"""
     你是一位頂尖的資訊檢索與搜尋意圖分析專家。你的任務是將使用者單一的原始查詢，擴展成 "10 個語義相近查詢"。
     ---
@@ -184,16 +185,16 @@ def retrieve_with_rag_fusion(
     generate_queries_chain = prompt | llm | StrOutputParser() | (lambda x: [line.strip() for line in x.split('\n') if line.strip()])
     sub_queries = generate_queries_chain.invoke({"query": query})
     sub_queries.append(query)
-    print("成功生成以下子查詢:")
+    # print("成功生成以下子查詢:")
     for q in sub_queries:
         print(f"{q}")
 
-    print("\n--- [階段 2/3] 開始對每個子查詢進行獨立檢索 ---")
+    # print("\n--- [階段 2/3] 開始對每個子查詢進行獨立檢索 ---")
     all_results = [vectorstore.similarity_search(q, k=k_retrieval) for q in sub_queries]
-    print(f"已完成 {len(all_results)} 個列表的檢索。")
+    # print(f"已完成 {len(all_results)} 個列表的檢索。")
 
     # --- STAGE 3: 倒數排名融合 (RRF) (邏輯不變) ---
-    print("\n--- [階段 3/3] 開始執行倒數排名融合 (RRF) ---")
+    # print("\n--- [階段 3/3] 開始執行倒數排名融合 (RRF) ---")
     RRF_K = 60
     fused_scores = {}
     for docs in all_results:
@@ -204,7 +205,7 @@ def retrieve_with_rag_fusion(
 
     reranked_results = sorted(fused_scores.values(), key=lambda x: x["score"], reverse=True)
     final_docs = reranked_results[:top_n_final]
-    print(f"RRF 完成，已選出 Top {len(final_docs)} 份最相關文件。")
+    # print(f"RRF 完成，已選出 Top {len(final_docs)} 份最相關文件。")
 
     # --- 格式化結果 ---
     results_list = []
@@ -244,11 +245,11 @@ def rerank_with_cross_encoder(
     Returns:
         一個包含重排後結果的新字典。
     """
-    print("\n--- [精排階段] 開始執行 Cross-Encoder 重排 ---")
+    # print("\n--- [精排階段] 開始執行 Cross-Encoder 重排 ---")
     
     candidate_docs = retrieved_data.get('results', [])
     if not candidate_docs:
-        print("沒有候選文件可供重排。")
+        # print("沒有候選文件可供重排。")
         return retrieved_data
 
     # 準備 Cross-Encoder 的輸入
@@ -271,7 +272,7 @@ def rerank_with_cross_encoder(
     for i, doc in enumerate(final_results, 1):
         doc['final_rank'] = i
     
-    print(f"重排完成，已選出 Top {len(final_results)} 份最相關文件。")
+    # print(f"重排完成，已選出 Top {len(final_results)} 份最相關文件。")
 
     # 建立一個新的結果字典並回傳
     reranked_data = retrieved_data.copy()
@@ -305,7 +306,7 @@ def save_retrieval_results(
     try:
         with open(full_path, 'w', encoding='utf-8') as f:
             json.dump(data_to_save, f, ensure_ascii=False, indent=4)
-        print(f"檢索結果已成功儲存至 '{full_path}'\n")
+        # print(f"檢索結果已成功儲存至 '{full_path}'\n")
     except Exception as e:
         print(f"儲存結果失敗: {e}\n")
 
@@ -319,6 +320,7 @@ if __name__ == "__main__":
     # LLM_MODEL = "janhq/Jan-v1-4B"
     RERANKER_MODEL = 'BAAI/bge-reranker-base'
     RERANK = True
+    WITH_RAG_FUSION = False
 
     # --- 步驟 1-3: 載入/創建向量儲存庫 ---
     chunks = load_chunks_from_directory(CHUNKS_DIRECTORY)
@@ -332,32 +334,33 @@ if __name__ == "__main__":
     llm = initialize_llm_model(LLM_MODEL)
     
     if RERANK:
-        print(f"正在初始化 Reranker 模型: '{RERANKER_MODEL}'...")
+        # print(f"正在初始化 Reranker 模型: '{RERANKER_MODEL}'...")
         reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
 
     # --- 步驟 4: 呼叫新函式執行檢索 ---
-    user_query = "內部稽核應該要在什麼時候執行"
+    user_query = "教育續練該如何規劃"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_filename = f"retrieval_results_{timestamp}.json"
     
-    # 使用基礎檢索
-    TOP_K = 100
-    retrieved_data = retrieve_basic(
-            vectorstore=vectorstore,
+    if not WITH_RAG_FUSION:
+        # 使用基礎檢索
+        TOP_K = 100
+        retrieved_data = retrieve_basic(
+                vectorstore=vectorstore,
+                query=user_query,
+                k=TOP_K
+            )
+    else:
+        # 使用 RAG-Fusion 檢索
+        K_RETRIEVAL = 200
+        TOP_K_FINAL = 100
+        retrieved_data = retrieve_with_rag_fusion(
             query=user_query,
-            k=TOP_K
+            vectorstore=vectorstore,
+            llm=llm,
+            k_retrieval=K_RETRIEVAL,
+            top_n_final=TOP_K_FINAL
         )
-
-    # 使用 RAG-Fusion 檢索
-    # K_RETRIEVAL = 50
-    # TOP_K_FINAL = 20
-    # retrieved_data = retrieve_with_rag_fusion(
-    #     query=user_query,
-    #     vectorstore=vectorstore,
-    #     llm=llm,
-    #     k_retrieval=K_RETRIEVAL,
-    #     top_n_final=TOP_K_FINAL
-    # )
     
     # 預設要儲存的資料為第一階段的結果
     data_to_save = retrieved_data
