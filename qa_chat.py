@@ -76,7 +76,7 @@ class CustomRerankRetriever(BaseRetriever):
         chunks_to_vs.save_retrieval_results(
             data_to_save=reranked_data,
             output_filepath=filename,
-            output_dir="qalogs/retrieval"   # 你原本的資料夾
+            output_dir="qa_logs/retrieval"   # 你原本的資料夾
         )
         # 步驟 3: 將重排後的字典結果轉換回 LangChain 的 Document 物件列表
         final_docs = []
