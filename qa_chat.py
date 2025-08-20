@@ -22,7 +22,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-LOG_DIR = Path("./qalogs")
+LOG_DIR = Path("./qa_logs")
 TS0 = datetime.now().strftime("%Y%m%d_%H%M%S")        # 每次執行獨立時間
 CHAT_LOG_PATH = LOG_DIR / f"chat_history_{TS0}.jsonl" # 對話紀錄（JSONL）
 RETRIEVAL_DIR = LOG_DIR / "retrieval"                 # 每次檢索結果（JSON）
