@@ -121,7 +121,7 @@ if __name__ == "__main__":
     chunk_list = process_dynamically(target_file)
     
     if isinstance(chunk_list, list):
-        output_filename = f"./chunkFile_2/KTL-QM-01_管理政策.json"
+        output_filename = f"./chunkFile_SecLevel/KTL-QM-01_管理政策.json"
         
         with open(output_filename, 'w', encoding='utf-8') as f:
             json.dump(chunk_list, f, ensure_ascii=False, indent=2)
