@@ -112,9 +112,9 @@ if __name__ == "__main__":
             continue
         file_name = os.path.splitext(target_file)[0]
         chunk_list = chunk_file_by_main_section(os.path.join("./clean_markdownFile", target_file))
-        os.makedirs("./chunkFile_2", exist_ok=True)
+        os.makedirs("./chunkFile_SecLevel", exist_ok=True)
         if isinstance(chunk_list, list):
-            output_filename = f"./chunkFile_2/{file_name}.json"
+            output_filename = f"./chunkFile_SecLevel/{file_name}.json"
             
             with open(output_filename, 'w', encoding='utf-8') as f:
                 json.dump(chunk_list, f, ensure_ascii=False, indent=2)
