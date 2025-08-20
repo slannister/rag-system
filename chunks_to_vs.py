@@ -2,6 +2,7 @@ import os
 import json
 from typing import List, Dict, Any
 from datetime import datetime
+import re
 
 import torch
 from langchain_community.vectorstores import Chroma
@@ -40,24 +41,46 @@ def process_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
     return processed_meta
 
 # --- 1. 從目錄載入 Chunks ---
-def load_chunks_from_directory(directory_path: str) -> List[Dict[str, Any]]:
+def load_chunks_from_directories(directory_paths: List[str]) -> List[Dict[str, Any]]:
+    """
+    從一個或多個指定目錄中讀取所有 JSON 檔案，並將其內容（chunks）合併到一個列表中。
+
+    Args:
+        directory_paths (List[str]): 包含 chunk JSON 檔案的多個目錄路徑列表。
+
+    Returns:
+        List[Dict[str, Any]]: 包含所有來源 chunks 的單一列表。
+    """
     all_chunks = []
-    # print(f"從 '{directory_path}' 目錄開始載入檔案...")
-    if not os.path.isdir(directory_path):
-        print(f"錯誤：目錄 '{directory_path}' 不存在。")
-        return []
-    for filename in os.listdir(directory_path):
-        if filename.endswith('.json'):
-            file_path = os.path.join(directory_path, filename)
-            with open(file_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    all_chunks.extend(data)
-    # print(f"總共載入 {len(all_chunks)} 個 chunks。\n")
+    print(f"開始從 {len(directory_paths)} 個來源目錄載入檔案...")
+
+    # 遍歷您提供的每一個目錄路徑
+    for directory_path in directory_paths:
+        if not os.path.isdir(directory_path):
+            print(f"警告：找不到目錄 '{directory_path}'，已跳過。")
+            continue
+
+        print(f"  - 正在處理目錄: '{directory_path}'")
+        files_found = 0
+        for filename in os.listdir(directory_path):
+            if filename.endswith('.json'):
+                files_found += 1
+                file_path = os.path.join(directory_path, filename)
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    try:
+                        data = json.load(f)
+                        if isinstance(data, list):
+                            all_chunks.extend(data)
+                    except json.JSONDecodeError:
+                        print(f"    警告：檔案 '{filename}' 格式錯誤，無法解析 JSON。")
+        if files_found == 0:
+            print(f"    注意：在目錄 '{directory_path}' 中未找到任何 .json 檔案。")
+
+    print(f"\n總共載入 {len(all_chunks)} 個 chunks。\n")
     return all_chunks
 
 # --- 2. 初始化 Hugging Face 模型 ---
-def initialize_embedding_model(model_name: str) -> HuggingFaceEmbeddings:
+def initialize_embedding_model(model_name: str, max_length: int) -> HuggingFaceEmbeddings:
     # print(f"正在初始化嵌入模型: '{model_name}'...")
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     model_kwargs = {'device': device}
@@ -67,6 +90,7 @@ def initialize_embedding_model(model_name: str) -> HuggingFaceEmbeddings:
         model_kwargs=model_kwargs,
         encode_kwargs=encode_kwargs
     )
+    embeddings.client.max_seq_length = max_length
     # print("模型初始化成功。\n")
     return embeddings
 
@@ -174,23 +198,27 @@ def retrieve_with_rag_fusion(
     # --- STAGE 1 & 2: 生成查詢並獨立檢索 (邏輯不變) ---
     # print("--- [階段 1/3] 開始生成子查詢 ---")
     template = f"""
-    你是一位頂尖的資訊檢索與搜尋意圖分析專家。你的任務是將使用者單一的原始查詢，擴展成 "10 個語義相近查詢"。
-    ---
-    #### 原始查詢：
-    {query}
+    你是一位「換句話說的高手」，擅長將原始查詢用不同角度與語意改寫成多個查詢，提升檢索多樣性與召回效果。
 
-    #### 輸出：
+    ***請遵守以下規則：***
+    - 請生成 5 條不同表述的查詢（每條聚焦澄清語意或切入角度不同）
+    - 請以「純查詢文字」形式輸出每一條，之間僅用換行分隔，開頭不要有數字編號、標點、引號或其他多餘說明
+
+    原始查詢：{query}
+
+    輸出查詢：
     """
     prompt = ChatPromptTemplate.from_template(template)
     generate_queries_chain = prompt | llm | StrOutputParser() | (lambda x: [line.strip() for line in x.split('\n') if line.strip()])
     sub_queries = generate_queries_chain.invoke({"query": query})
-    sub_queries.append(query)
+    postprocess_sub_queries = [re.sub(r'^\d+\. ', '', sq) for sq in sub_queries[:5]]
+    postprocess_sub_queries.append(query)
     # print("成功生成以下子查詢:")
-    for q in sub_queries:
+    for q in postprocess_sub_queries:
         print(f"{q}")
 
     # print("\n--- [階段 2/3] 開始對每個子查詢進行獨立檢索 ---")
-    all_results = [vectorstore.similarity_search(q, k=k_retrieval) for q in sub_queries]
+    all_results = [vectorstore.similarity_search(q, k=k_retrieval) for q in postprocess_sub_queries]
     # print(f"已完成 {len(all_results)} 個列表的檢索。")
 
     # --- STAGE 3: 倒數排名融合 (RRF) (邏輯不變) ---
@@ -220,7 +248,7 @@ def retrieve_with_rag_fusion(
     final_data_to_return = {
         'query': query,
         'top_k_requested': top_n_final,
-        'generated_queries': sub_queries,
+        'generated_queries': postprocess_sub_queries,
         'results': results_list
     }
     
@@ -313,18 +341,22 @@ def save_retrieval_results(
 # --- 主程式執行流程 ---
 if __name__ == "__main__":
     # --- 參數設定 ---
-    CHUNKS_DIRECTORY = "./chunkFile_2"
-    PERSIST_DIRECTORY = "./chroma_store_cos" 
-    EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
+    CHUNK_DIRECTORIES = [
+        "./chunkFile_DocLevel",
+        "./chunkFile_SecLevel"  # 請替換成您第二個 chunk folder 的實際路徑
+    ]
+    # EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
+    EMBEDDING_MODEL = "Linq-AI-Research/Linq-Embed-Mistral"
+    EMBEDDING_MAX_LENGTH = 4096
+    PERSIST_DIRECTORY = f"./chroma_store_{EMBEDDING_MODEL.split('/')[1]}"
     LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
-    # LLM_MODEL = "janhq/Jan-v1-4B"
-    RERANKER_MODEL = 'BAAI/bge-reranker-base'
+    RERANKER_MODEL = "BAAI/bge-reranker-base"
     RERANK = True
     WITH_RAG_FUSION = False
 
     # --- 步驟 1-3: 載入/創建向量儲存庫 ---
-    chunks = load_chunks_from_directory(CHUNKS_DIRECTORY)
-    embedding_model = initialize_embedding_model(EMBEDDING_MODEL)
+    chunks = load_chunks_from_directories(CHUNK_DIRECTORIES)
+    embedding_model = initialize_embedding_model(EMBEDDING_MODEL, EMBEDDING_MAX_LENGTH)
     vectorstore = create_or_load_chroma_vectorstore(
         persist_directory=PERSIST_DIRECTORY,
         chunks=chunks,
@@ -338,7 +370,7 @@ if __name__ == "__main__":
         reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
 
     # --- 步驟 4: 呼叫新函式執行檢索 ---
-    user_query = "教育續練該如何規劃"
+    user_query = "資產類別分為哪些"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_filename = f"retrieval_results_{timestamp}.json"
     
