@@ -312,7 +312,7 @@ def rerank_with_cross_encoder(
 def save_retrieval_results(
     data_to_save: Dict[str, Any],
     output_filepath: str,
-    output_dir: str = "rag_logs"
+    output_dir: str = "retrieval_logs"
 ) -> None:
     """
     將檢索結果的字典儲存為 JSON 檔案。
