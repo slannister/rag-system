@@ -50,7 +50,7 @@ def create_document_level_chunk(file_path: str) -> List[Dict[str, Any]]:
     # --- 4. 組裝成您指定的 Chunk 格式 ---
     # 因為一個檔案只有一個 chunk，所以計數器永遠是 1
     chunk_counter = 1
-    chunk_id = f"{doc_id}-{chunk_counter}" if doc_id else f"{filename_no_ext}-{chunk_counter}"
+    chunk_id = f"{doc_id}-doc-{chunk_counter}" if doc_id else f"{filename_no_ext}-{chunk_counter}"
 
     document_chunk = {
         "content": full_content,
@@ -93,6 +93,6 @@ if __name__ == "__main__":
                 with open(output_path, 'w', encoding='utf-8') as f:
                     json.dump(chunk_list, f, ensure_ascii=False, indent=2)
                     
-                print(f"成功處理檔案 '{filename}' -> 輸出至: {output_path}")
+                print(f"成功將 chunk 檔案輸出至: {output_path}")
             else:
                 print(f"處理檔案 '{filename}' 時發生錯誤或未產生 chunk。")

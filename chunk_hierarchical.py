@@ -106,7 +106,7 @@ def process_dynamically(file_path):
         for c in chunks:
             # ensure metadata exists
             if 'metadata' in c:
-                c['metadata']['chunk_id'] = f"{base_metadata['document_id']}-{chunk_counter}"
+                c['metadata']['chunk_id'] = f"{base_metadata['document_id']}-sec-{chunk_counter}"
             else:
                 c['metadata'] = {**base_metadata, 'chunk_id': f"{base_metadata['document_id']}-{chunk_counter}"}
             all_chunks.append(c)

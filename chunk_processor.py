@@ -50,7 +50,7 @@ def chunk_file_by_main_section(file_path):
                 "section_title": "制修訂紀錄",
                 "parent_sections": [],
                 "sub_sections": [],
-                "chunk_id": f"{doc_id}-{chunk_counter}"
+                "chunk_id": f"{doc_id}-sec-{chunk_counter}"
             }
         }
         structured_chunks.append(revision_chunk)
@@ -98,7 +98,7 @@ def chunk_file_by_main_section(file_path):
                 "section_title": section_title,
                 "parent_sections": [],
                 "sub_sections": sub_sections,
-                "chunk_id": f"{doc_id}-{chunk_counter}"
+                "chunk_id": f"{doc_id}-sec-{chunk_counter}"
             }
         }
         structured_chunks.append(chunk_data)
