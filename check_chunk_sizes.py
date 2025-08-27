@@ -11,11 +11,12 @@ EMBEDDING_MODEL_NAME = "Qwen/Qwen3-Embedding-0.6B"
 # 存放 JSON Chunk 檔案的資料夾路徑列表
 CHUNK_DIRECTORIES = [
     "./chunkFile_DocLevel",
-    "./chunkFile_SecLevel"
+    "./chunkFile_SecLevel",
+    "./chunkFile_SecLevel_split"
 ]
 
 # 您要檢查的 Token 上限 (對應 e5-large 模型)
-TOKEN_LIMIT = 32000
+TOKEN_LIMIT = 512
 
 # --- 2. 輔助函式 (與您專案中使用的函式相同) ---
 
