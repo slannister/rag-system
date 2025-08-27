@@ -342,12 +342,12 @@ def save_retrieval_results(
 if __name__ == "__main__":
     # --- 參數設定 ---
     CHUNK_DIRECTORIES = [
-        "./chunkFile_DocLevel",
-        "./chunkFile_SecLevel"  # 請替換成您第二個 chunk folder 的實際路徑
+        # "./chunkFile_DocLevel",
+        # "./chunkFile_SecLevel",
+        "./chunkFile_SecLevel_split"
     ]
-    # EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
-    EMBEDDING_MODEL = "Linq-AI-Research/Linq-Embed-Mistral"
-    EMBEDDING_MAX_LENGTH = 4096
+    EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
+    EMBEDDING_MAX_LENGTH = 512
     PERSIST_DIRECTORY = f"./chroma_store_{EMBEDDING_MODEL.split('/')[1]}"
     LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
     RERANKER_MODEL = "BAAI/bge-reranker-base"
@@ -369,14 +369,13 @@ if __name__ == "__main__":
         # print(f"正在初始化 Reranker 模型: '{RERANKER_MODEL}'...")
         reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
 
-    # --- 步驟 4: 呼叫新函式執行檢索 ---
-    user_query = "資產類別分為哪些"
+    user_query = "教育續練該如何規劃"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_filename = f"retrieval_results_{timestamp}.json"
     
     if not WITH_RAG_FUSION:
         # 使用基礎檢索
-        TOP_K = 100
+        TOP_K = 200
         retrieved_data = retrieve_basic(
                 vectorstore=vectorstore,
                 query=user_query,
