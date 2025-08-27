@@ -19,6 +19,9 @@ from langchain.schema.output_parser import StrOutputParser
 from langchain.memory import ConversationBufferMemory
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 
+from huggingface_hub import hf_hub_download
+from langchain_community.llms.llamacpp import LlamaCpp  # 直接輸出文字的 LLM 介面
+
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -110,6 +113,23 @@ def build_llm(llm_model_name: str):
     )
     llm = HuggingFacePipeline(pipeline=pipe)
     print("LLM 載入完成。")
+    return llm
+
+def build_llm_from_gguf(repo_id: str, 
+                        filename: str,
+                        ):
+    """ GGUF 專用的 LLM 建構 """
+    # 直接從 HF 抓 gguf 檔
+    model_path = hf_hub_download(repo_id=repo_id, filename=filename)
+    llm = LlamaCpp(
+        model_path=model_path,
+        n_ctx=4096,
+        n_gpu_layers=-1,   # Apple Silicon 可設 >0 用 Metal
+        temperature=0.1,
+        max_tokens=1024,
+        repeat_penalty=1.15,
+        verbose=False,
+    )
     return llm
 
 def build_prompt():
@@ -213,17 +233,17 @@ def run_chat_loop(chain, memory: ConversationBufferMemory):
 def main():
     # ---------- 1) 參數設定 ----------
     CHUNK_DIRECTORIES = [
-                         "./chunkFile_DocLevel", 
-                        #  "./chunkFile_SecLevel"
+                        #  "./chunkFile_DocLevel", 
+                        #  "./chunkFile_SecLevel",
+                         "./chunkFile_SecLevel_split"
                          ]
     EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
     EMBEDDING_MAX_LENGTH = 512
-    PERSIST_DIRECTORY = f"./chroma_db_{EMBEDDING_MODEL.split('/')[1]}"
-    # LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct" # Qwen/Qwen3-8B-GGUF
-    LLM_MODEL = "Qwen/Qwen3-8B-GGUF" # 
+    PERSIST_DIRECTORY = f"./chroma_store_{EMBEDDING_MODEL.split('/')[1]}"
+    LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
     RERANKER_MODEL = "BAAI/bge-reranker-base"
     
-    BASE_RETRIEVAL_K = 100  # 初步檢索的數量
+    BASE_RETRIEVAL_K = 200  # 初步檢索的數量
     FINAL_TOP_N = 10        # 經過 Reranker 後最終交給 LLM 的數量
 
     # ---------- 2) 使用匯入的模組準備資料和向量庫 ----------
@@ -238,7 +258,7 @@ def main():
     print("\n--- 正在建立整合您自訂函式的檢索器 (Retriever) ---")
     
     print(f"正在初始化 Reranker 模型: '{RERANKER_MODEL}'...")
-    reranker_model = CrossEncoder(RERANKER_MODEL, max_length=512)
+    reranker_model = CrossEncoder(RERANKER_MODEL, max_length=EMBEDDING_MAX_LENGTH)
     print("Reranker 模型初始化成功。")
     
     # 初始化您的自訂 Retriever
