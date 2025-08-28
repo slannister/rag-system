@@ -134,25 +134,26 @@ def build_llm_from_gguf(repo_id: str,
 
 def build_prompt():
     prompt_template_text = """
-# 角色
-你是一个严谨的文档问答助手。
+### 角色
+你是嚴謹的文件問答助手。
 
-# 对话历史（供你理解上下文；如与文件来源冲突，以文件来源为准）
+### 規則
+- 僅可依據 <context>…</context> 回答；不得使用外部知識。
+- 若上下文不足以回答，請直接回答：「我不知道」或「在提供的文件中找不到答案」。
+- 回答請使用中文。
+
+# 对话历史（供你理解Context；如与文件来源冲突，以文件来源为准）
 {chat_history}
 
-# 任务规则
-1. 你的唯一任务是根据下面提供的“文件来源”来回答用户的“问题”。
-2. 回答内容必须完全引自“文件来源”，不得包含任何外部信息或个人推断。
-3. 如果信息不足，无法回答，你的标准回答是：“根据提供的资料，我无法回答这个问题。”
-4. 所有回答都必须使用简体中文。
-
-# 文件来源
+### Context
+<context>
 {context}
+</context>
 
-# 问题
+### Question
 {question}
 
-# 回答
+### Answer
 """
     return PromptTemplate(
         input_variables=["context", "question", "chat_history"],
@@ -244,7 +245,7 @@ def main():
     RERANKER_MODEL = "BAAI/bge-reranker-base"
     
     BASE_RETRIEVAL_K = 200  # 初步檢索的數量
-    FINAL_TOP_N = 10        # 經過 Reranker 後最終交給 LLM 的數量
+    FINAL_TOP_N = 5        # 經過 Reranker 後最終交給 LLM 的數量
 
     # ---------- 2) 使用匯入的模組準備資料和向量庫 ----------
     chunks = chunks_to_vs.load_chunks_from_directories(CHUNK_DIRECTORIES)
