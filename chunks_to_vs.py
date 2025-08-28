@@ -83,7 +83,8 @@ def load_chunks_from_directories(directory_paths: List[str]) -> List[Dict[str, A
 def initialize_embedding_model(model_name: str, max_length: int) -> HuggingFaceEmbeddings:
     # print(f"正在初始化嵌入模型: '{model_name}'...")
     device = "mps" if torch.backends.mps.is_available() else "cpu"
-    model_kwargs = {'device': device}
+    model_kwargs = {'device': device,  
+                    "trust_remote_code": True}
     encode_kwargs = {'normalize_embeddings': True}
     embeddings = HuggingFaceEmbeddings(
         model_name=model_name,
@@ -96,17 +97,18 @@ def initialize_embedding_model(model_name: str, max_length: int) -> HuggingFaceE
 
 def initialize_llm_model(model_name: str) -> HuggingFacePipeline:
     # print(f"正在從 Hugging Face Hub 載入生成式 LLM: '{model_name}'...")
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    tokenizer = AutoTokenizer.from_pretrained(model_name, 
+                                              trust_remote_code=True,)
     model = AutoModelForCausalLM.from_pretrained(model_name, 
                                                  torch_dtype="auto",
-                                                 device_map="auto")
+                                                 device_map="auto",
+                                                 trust_remote_code=True,)
     pipe = pipeline("text-generation", 
                     model=model, 
                     tokenizer=tokenizer, 
                     max_new_tokens=256, 
                     do_sample=False,
                     repetition_penalty=1.1,
-                    trust_remote_code=True,
                     return_full_text=False)
     
     hf_llm = HuggingFacePipeline(pipeline=pipe)
