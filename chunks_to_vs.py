@@ -351,10 +351,18 @@ if __name__ == "__main__":
     PERSIST_DIRECTORY = f"./chroma_store_{EMBEDDING_MODEL.split('/')[1]}"
     LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
     RERANKER_MODEL = "BAAI/bge-reranker-base"
-    RERANK = True
     WITH_RAG_FUSION = False
+    RERANK = True
 
-    # --- 步驟 1-3: 載入/創建向量儲存庫 ---
+    BASE_RETRIEVAL_K = 200 # 基本的檢索數量
+    TOP_K_FINAL = 100      # 融合後的檢索數量
+    FINAL_TOP_N = 5        # Rerank 後的最後檢索數量
+
+    user_query = "教育續練該如何規劃"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    output_filename = f"retrieval_results_{timestamp}.json"
+
+    # --- 載入/創建向量儲存庫 ---
     chunks = load_chunks_from_directories(CHUNK_DIRECTORIES)
     embedding_model = initialize_embedding_model(EMBEDDING_MODEL, EMBEDDING_MAX_LENGTH)
     vectorstore = create_or_load_chroma_vectorstore(
@@ -368,28 +376,19 @@ if __name__ == "__main__":
     if RERANK:
         # print(f"正在初始化 Reranker 模型: '{RERANKER_MODEL}'...")
         reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
-
-    user_query = "教育續練該如何規劃"
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_filename = f"retrieval_results_{timestamp}.json"
     
-    if not WITH_RAG_FUSION:
-        # 使用基礎檢索
-        TOP_K = 200
+    if not WITH_RAG_FUSION: # 使用基礎檢索
         retrieved_data = retrieve_basic(
                 vectorstore=vectorstore,
                 query=user_query,
-                k=TOP_K
+                k=BASE_RETRIEVAL_K
             )
-    else:
-        # 使用 RAG-Fusion 檢索
-        K_RETRIEVAL = 200
-        TOP_K_FINAL = 100
+    else: # 使用 RAG-Fusion 檢索
         retrieved_data = retrieve_with_rag_fusion(
             query=user_query,
             vectorstore=vectorstore,
             llm=llm,
-            k_retrieval=K_RETRIEVAL,
+            k_retrieval=BASE_RETRIEVAL_K,
             top_n_final=TOP_K_FINAL
         )
     
@@ -398,12 +397,11 @@ if __name__ == "__main__":
 
     # 重排 (Rerank)
     if RERANK:
-        TOP_N_FINAL = 10
         reranked_data = rerank_with_cross_encoder(
             query=user_query,
             retrieved_data=retrieved_data,
             reranker=reranker,
-            top_n_final=TOP_N_FINAL
+            top_n_final=FINAL_TOP_N
         )
         # 將要儲存的資料更新為重排後的結果
         data_to_save = reranked_data
