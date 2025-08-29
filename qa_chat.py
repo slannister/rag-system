@@ -25,7 +25,8 @@ from langchain_community.llms.llamacpp import LlamaCpp  # 直接輸出文字的 
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-LOG_DIR = Path("./qa_logs")
+# LOG_DIR = Path("./qa_logs")
+LOG_DIR = Path("./user_qa_logs")
 TS0 = datetime.now().strftime("%Y%m%d_%H%M%S")        # 每次執行獨立時間
 CHAT_LOG_PATH = LOG_DIR / f"chat_history_{TS0}.jsonl" # 對話紀錄（JSONL）
 RETRIEVAL_DIR = LOG_DIR / "retrieval"                 # 每次檢索結果（JSON）
@@ -79,7 +80,7 @@ class CustomRerankRetriever(BaseRetriever):
         chunks_to_vs.save_retrieval_results(
             data_to_save=reranked_data,
             output_filepath=filename,
-            output_dir="qa_logs/retrieval"   # 你原本的資料夾
+            output_dir=RETRIEVAL_DIR   # 你原本的資料夾
         )
         # 步驟 3: 將重排後的字典結果轉換回 LangChain 的 Document 物件列表
         final_docs = []
@@ -137,13 +138,13 @@ def build_prompt():
 ### 角色
 你是嚴謹的文件問答助手。
 
+### 歷史對話
+{chat_history}
+
 ### 規則
 - 僅可依據 <context>…</context> 回答；不得使用外部知識。
-- 若上下文不足以回答，請直接回答：「我不知道」或「在提供的文件中找不到答案」。
+- 若上下文不足以回答，請回答：「我不知道」或「在提供的文件中找不到答案」。
 - 回答請使用中文。
-
-# 对话历史（供你理解Context；如与文件来源冲突，以文件来源为准）
-{chat_history}
 
 ### Context
 <context>
