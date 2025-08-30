@@ -1,4 +1,3 @@
-import warnings
 import opencc
 import json
 from pathlib import Path
@@ -22,11 +21,17 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 from huggingface_hub import hf_hub_download
 from langchain_community.llms.llamacpp import LlamaCpp  # 直接輸出文字的 LLM 介面
 
+from langfuse.langchain import CallbackHandler
+
+from dotenv import load_dotenv
+load_dotenv()  # 把 .env 的內容放進 process env
+
+import warnings
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-# LOG_DIR = Path("./qa_logs")
-LOG_DIR = Path("./user_qa_logs")
+LOG_DIR = Path("./qa_logs")
+# LOG_DIR = Path("./user_qa_logs")
 TS0 = datetime.now().strftime("%Y%m%d_%H%M%S")        # 每次執行獨立時間
 CHAT_LOG_PATH = LOG_DIR / f"chat_history_{TS0}.jsonl" # 對話紀錄（JSONL）
 RETRIEVAL_DIR = LOG_DIR / "retrieval"                 # 每次檢索結果（JSON）
@@ -191,7 +196,7 @@ def format_chat_history_for_prompt(messages):
             lines.append(str(msg))
     return "\n".join(lines).strip()
 
-def run_chat_loop(chain, memory: ConversationBufferMemory):
+def run_chat_loop(chain, memory: ConversationBufferMemory, langfuse_handler: CallbackHandler):
     cc_t2s = opencc.OpenCC("tw2s")
     cc_s2tw = opencc.OpenCC("s2twp")
 
@@ -203,7 +208,7 @@ def run_chat_loop(chain, memory: ConversationBufferMemory):
             print("\n離開對話。")
             break
         if user_input.lower() in {"exit", "quit"}:
-            print("掰掰～")
+            print("助手> 掰掰～")
             break
         if not user_input: 
             continue
@@ -216,7 +221,25 @@ def run_chat_loop(chain, memory: ConversationBufferMemory):
         chat_history_text = format_chat_history_for_prompt(mem_vars.get("chat_history", []))
 
         # 執行鏈：鏈的輸入是一個 dict，內含 question 與 chat_history      
-        raw_output = chain.invoke({"question": user_s, "chat_history": chat_history_text})
+        # raw_output = chain.invoke({"question": user_s, "chat_history": chat_history_text})
+        
+        # --- 修改 chain.invoke() 呼叫 ---
+        # 執行鏈：鏈的輸入是一個 dict，內含 question 與 chat_history
+        # 透過 config 參數傳入 callbacks
+        # print("正在執行問答鏈並傳送追蹤至 Langfuse...")
+        raw_output = chain.invoke(
+            {"question": user_s, "chat_history": chat_history_text},
+            config={
+                "callbacks": [langfuse_handler],
+                # (可選) 附加額外元數據到這次追蹤
+                "metadata": {
+                    "user_input_original_tw": user_input,
+                    "langfuse_session_id": f"chat-session-{TS0}", # 將 session_id 也加入 metadata 方便篩選
+                }
+            }
+        )
+        # -------------------------------
+
         answer_s = str(raw_output)
 
         # 存回記憶（用簡體存，也可改回原文）
@@ -284,8 +307,15 @@ def main():
         output_key="answer", return_messages=True
     )
 
+    # +++ LANGFUSE 整合：初始化 Handler +++
+    # 我們使用 TS0 來建立一個獨特的 session_id，這樣在 Langfuse UI 中可以輕鬆地找到這次完整的對話
+    print("\n--- 正在初始化 Langfuse 追蹤 ---")
+    langfuse_handler = CallbackHandler()
+    print("Langfuse Handler 初始化成功。")
+
     # ---------- 6) 啟動互動式對話 ----------
-    run_chat_loop(chain, memory)
+    # run_chat_loop(chain, memory)
+    run_chat_loop(chain, memory, langfuse_handler)
 
 if __name__ == "__main__":
     main()
