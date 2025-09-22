@@ -12,3 +12,4 @@ retrieval_logs/
 qa_logs/
 user_qa_logs/
 test_prompt_results/
+golden_dataset/
