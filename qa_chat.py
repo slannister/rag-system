@@ -112,10 +112,11 @@ def build_llm(llm_model_name: str):
         model=model, 
         tokenizer=tokenizer, 
         max_new_tokens=1024,
-        temperature=0.1, 
-        top_p=0.95, 
+        # temperature=0.1, 
+        # top_p=0.95, 
         repetition_penalty=1.15, 
-        return_full_text=False
+        return_full_text=False,
+        do_sample=False
     )
     llm = HuggingFacePipeline(pipeline=pipe)
     print("LLM 載入完成。")
@@ -258,9 +259,7 @@ def run_chat_loop(chain, memory: ConversationBufferMemory, langfuse_handler: Cal
 def main():
     # ---------- 1) 參數設定 ----------
     CHUNK_DIRECTORIES = [
-                        #  "./chunkFile_DocLevel", 
-                        #  "./chunkFile_SecLevel",
-                         "./chunkFile_SecLevel_split"
+                         "./chunkFile_SecLevel_split_v2"
                          ]
     EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
     EMBEDDING_MAX_LENGTH = 512
