@@ -1,0 +1,18 @@
+[
+  {"query":"借書證補辦要多少錢？", "expected":"card"},
+  {"query":"一次可以借幾本書？", "expected":"loan"},
+  {"query":"要怎麼辦理續借？", "expected":"renew"},
+  {"query":"預約書可以保留幾天？", "expected":"hold"},
+  {"query":"研究室要提前多久預約？", "expected":"room"},
+  {"query":"自習室幾點開放？", "expected":"hours"},
+  {"query":"圖書館閉館後如何還書？", "expected":"return"},
+  {"query":"自習室可以吃東西嗎？", "expected":"food"},
+  {"query":"圖書館的卡片弄丟了怎麼辦？", "expected":"card"},
+  {"query":"一般讀者的借期是幾天？", "expected":"loan"},
+  {"query":"線上辦理圖書續借可以幾次？", "expected":"renew"},
+  {"query":"到館後最晚哪一天要來取書？", "expected":"hold"},
+  {"query":"一次可以使用研究室幾個小時？", "expected":"room"},
+  {"query":"我晚上七點還能去自習室嗎？", "expected":"hours"},
+  {"query":"圖書館的還書箱設在哪裡？", "expected":"return"},
+  {"query":"自習室的飲水規定是什麼？", "expected":"food"}
+]
