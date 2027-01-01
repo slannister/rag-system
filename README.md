@@ -1,12 +1,39 @@
-# Chinese document QA with inspectable retrieval
+# Folio · Chinese document QA with Next.js
 
-Ask a question in Chinese and inspect the exact passages supplied to the language model. The Streamlit app and the command-line chat share a Chroma index, a two-stage retriever, and a local Qwen generator.
+Ask a question in Chinese and inspect the exact passages behind each result. The [Next.js App Router frontend](web/app/page.tsx) uses TypeScript and a [local Python API](qa_api.py). Start with a small offline collection, then switch the same interface to your own documents and a local Qwen model.
 
-繁體中文文件問答系統。你可以先用內建的圖書館範例測試檢索排序，再啟動模型版，展開每則回答下方的「檢視檢索段落」核對原文。
+繁體中文文件問答系統。先試著問「研究室要提前多久預約？」。點選「核對原文」查看來源與段落編號。啟用本機模型後，可在同一個對話中追問，並逐則核對回答。
 
-## Try retrieval offline
+## Start the web app
 
-Run these commands at the repository root with Python 3.11 or later. The default demo needs only the standard library. It runs without model weights, credentials, or private documents.
+Use Python 3.11 or later for the API. The default demo uses only the standard library and eight fictional library policies. It needs no credentials or model weights.
+
+In the first terminal, run the API from the repository root.
+
+```bash
+python3 qa_api.py
+```
+
+In a second terminal, use Node.js 24 and pnpm 11 to start Next.js.
+
+```bash
+cd web
+pnpm install --frozen-lockfile
+pnpm dev --hostname 127.0.0.1
+```
+
+Open [Folio](http://127.0.0.1:3000/) and choose `研究室要提前多久預約？`. Look for the passage `room` from 場地須知. Offline mode lists passages with overlapping character pairs and skips generation. Use Shift+Enter to insert a line break and Enter to submit. Refreshing clears browser conversations. In model mode, retrieval logs on disk can still contain queries and document text.
+
+### Local API
+
+[Next.js rewrites](web/next.config.mjs) forward two same-origin requests to the Python service at `127.0.0.1:8765`. Keep both processes on loopback. This single-request development server has no authentication.
+
+- `GET /api/status` returns the current `mode` and a `preview` of the example corpus. The preview is empty in model mode.
+- `POST /api/ask` takes JSON with a `question` of up to 1,000 characters and an optional `history` of up to four question/answer pairs. The response includes `mode`, `answer` (null offline), and ranked `sources` with `id`, `source`, and `text`.
+
+## Try retrieval at the command line
+
+Run these commands at the repository root.
 
 ```bash
 python3 retrieval_eval.py --query "研究室要提前多久預約？"
@@ -31,7 +58,7 @@ The second stage did not improve either score. Try `圖書館的卡片弄丟了�
 
 ## Run the model pipeline
 
-Use a fresh Python 3.11 environment. The first model run downloads weights from Hugging Face and creates a local index. Start with the synthetic corpus.
+Stop the offline API with Ctrl+C and leave Next.js running. Use a fresh Python 3.11 environment. The first model run downloads weights from Hugging Face and creates a local index. Start with the synthetic corpus.
 
 ```bash
 python3.11 -m venv .venv
@@ -39,10 +66,10 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 export RAG_CHUNKS_DIR=examples/chunks
 python retrieval_eval.py --neural
-python -m streamlit run app.py
+python qa_api.py --neural
 ```
 
-For terminal chat, run `python qa_chat.py` in the same environment. The neural evaluation always uses the example corpus, with five candidates and three final passages, so you can compare the two retrieval modes without loading Qwen.
+Once the models are ready, refresh Folio and check for 本機模型. The previous Streamlit interface remains in `app.py` for compatibility. For terminal chat, run `python qa_chat.py` in the same environment. The neural evaluation always uses the example corpus, with five candidates and three final passages, so you can compare the two retrieval modes without loading Qwen.
 
 | Step | Chat behavior |
 | --- | --- |
@@ -61,4 +88,12 @@ Chat logs and retrieved text stay in `qa_logs/` by default. Keep logs, indexes, 
 
 ## Verify changes
 
-The standard library tests check ranking, invalid scores, source IDs, cache identity, and the fixture labels. Run the same test command after installing the chat dependencies to include LangChain and Chroma integration tests. Those tests use fixed embeddings and a local prompt reader so they never need model downloads.
+From `web/`, check the frontend and serve the production build locally with the Python API running.
+
+```bash
+pnpm build
+pnpm typecheck
+pnpm start --hostname 127.0.0.1
+```
+
+The standard library tests check the API, ranking, invalid scores, source IDs, cache identity, and the fixture labels. Run the same test command after installing the chat dependencies to include LangChain and Chroma integration tests. Those tests use fixed embeddings and a local prompt reader so they never need model downloads.
