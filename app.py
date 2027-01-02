@@ -1,78 +1,16 @@
-import streamlit as st
-import warnings
-import opencc
 import time
 
-# --- 匯入您既有的模組 ---
-import chunks_to_vs
-import qa_chat  # 匯入 qa_chat.py 的功能
-
-# --- 匯入第三方套件 ---
-from sentence_transformers import CrossEncoder
-from transformers import AutoTokenizer, AutoModelForCausalLM, pipeline
-from langchain_community.llms.huggingface_pipeline import HuggingFacePipeline
+import opencc
+import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage
 
-# 忽略特定警告
-warnings.filterwarnings("ignore", category=FutureWarning)
-warnings.filterwarnings("ignore", category=DeprecationWarning)
+import qa_chat
 
-
-# --- Streamlit 特有的修改與快取 ---
 
 @st.cache_resource
-def load_retriever():
-    """載入並快取 Retriever"""
-    CHUNK_DIRECTORIES = ["./chunkFile_SecLevel_split"]
-    EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
-    EMBEDDING_MAX_LENGTH = 512
-    PERSIST_DIRECTORY = f"./chroma_store_{EMBEDDING_MODEL.split('/')[1]}"
-    RERANKER_MODEL = "BAAI/bge-reranker-base"
-    BASE_RETRIEVAL_K = 200
-    FINAL_TOP_N = 5
+def load_chain():
+    return qa_chat.build_chain(qa_chat.build_retriever(), qa_chat.build_llm(), with_sources=True)
 
-    chunks = chunks_to_vs.load_chunks_from_directories(CHUNK_DIRECTORIES)
-    embedding_model = chunks_to_vs.initialize_embedding_model(EMBEDDING_MODEL, EMBEDDING_MAX_LENGTH)
-    vectorstore = chunks_to_vs.create_or_load_chroma_vectorstore(
-        persist_directory=PERSIST_DIRECTORY, chunks=chunks, embedding_model=embedding_model
-    )
-    reranker_model = CrossEncoder(RERANKER_MODEL, max_length=EMBEDDING_MAX_LENGTH)
-    
-    retriever = qa_chat.CustomRerankRetriever(
-        vectorstore=vectorstore,
-        reranker=reranker_model,
-        base_retrieval_k=BASE_RETRIEVAL_K,
-        final_top_n=FINAL_TOP_N
-    )
-    return retriever
-
-@st.cache_resource
-def load_llm_and_chain(_retriever):
-    """載入並快取 LLM 和整個問答鏈"""
-    LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
-    
-    tokenizer = AutoTokenizer.from_pretrained(LLM_MODEL, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(
-        LLM_MODEL,
-        torch_dtype="auto",
-        device_map="auto",
-        trust_remote_code=True,
-    )
-    pipe = pipeline(
-        "text-generation",
-        model=model,
-        tokenizer=tokenizer,
-        max_new_tokens=1024,
-        temperature=0.1,
-        top_p=0.95,
-        repetition_penalty=1.15,
-        return_full_text=False
-    )
-    llm = HuggingFacePipeline(pipeline=pipe)
-    
-    chain = qa_chat.build_chain(_retriever, llm)
-        
-    return chain
 
 # --- Streamlit App 主體 ---
 
@@ -125,8 +63,7 @@ def run_chat_interface():
 
     # 載入核心元件
     try:
-        retriever = load_retriever()
-        chain = load_llm_and_chain(retriever)
+        chain = load_chain()
     except Exception as e:
         st.error(f"初始化模型時發生錯誤：{e}")
         st.exception(e)
@@ -140,6 +77,13 @@ def run_chat_interface():
     for message in active_chat["messages"]:
         with st.chat_message(message.type):
             st.markdown(message.content)
+            sources = message.additional_kwargs.get("sources", [])
+            if sources:
+                with st.expander(f"檢視檢索段落（{len(sources)}）"):
+                    for rank, doc in enumerate(sources, 1):
+                        label = doc.metadata.get("chunk_id") or doc.metadata.get("source") or "文件"
+                        st.text(f"{rank}. {label}")
+                        st.text(doc.page_content)
 
     # 使用者輸入
     if user_input := st.chat_input("請在這裡輸入您的問題..."):
@@ -155,6 +99,7 @@ def run_chat_interface():
         with st.chat_message("user"):
             st.markdown(user_input)
 
+        sources = []
         with st.chat_message("assistant"):
             message_placeholder = st.empty()
             message_placeholder.markdown("思考中...")
@@ -164,26 +109,20 @@ def run_chat_interface():
                 # 從當前對話中建立歷史紀錄
                 chat_history_for_prompt = qa_chat.format_chat_history_for_prompt(active_chat["messages"][:-1])
 
-                response_s = chain.invoke({
+                result = chain.invoke({
                     "question": user_s,
                     "chat_history": chat_history_for_prompt
                 })
                 
-                response_tw = cc_s2tw.convert(response_s)
-
-                full_response = ""
-                for chunk in response_tw:
-                    full_response += chunk
-                    time.sleep(0.01)
-                    message_placeholder.markdown(full_response + "▌")
+                sources = result["documents"]
+                full_response = cc_s2tw.convert(result["answer"])
                 message_placeholder.markdown(full_response)
-
             except Exception as e:
                 full_response = f"處理您的請求時發生錯誤：{e}"
                 st.error(full_response)
                 st.exception(e)
             
-        ai_message = AIMessage(content=full_response)
+        ai_message = AIMessage(content=full_response, additional_kwargs={"sources": sources})
         active_chat["messages"].append(ai_message)
 
         qa_chat.append_jsonl(qa_chat.CHAT_LOG_PATH, {

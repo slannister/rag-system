@@ -1,0 +1,10 @@
+[
+  {"content":"借書證遺失可以到服務台補辦，補辦費為五十元。", "metadata":{"chunk_id":"card", "source":"圖書館指南"}},
+  {"content":"一般讀者每次可借十本書，借期為二十八天。", "metadata":{"chunk_id":"loan", "source":"圖書館指南"}},
+  {"content":"圖書續借可在到期日前線上辦理，限一次。", "metadata":{"chunk_id":"renew", "source":"圖書館指南"}},
+  {"content":"預約書到館後，讀者須在五天內取書。", "metadata":{"chunk_id":"hold", "source":"圖書館指南"}},
+  {"content":"研究室可提前三天線上預約，每次使用兩小時。", "metadata":{"chunk_id":"room", "source":"場地須知"}},
+  {"content":"自習室開放時間為上午九點至晚上八點。", "metadata":{"chunk_id":"hours", "source":"場地須知"}},
+  {"content":"閉館期間可以在一樓還書箱歸還圖書。", "metadata":{"chunk_id":"return", "source":"圖書館指南"}},
+  {"content":"自習室內禁止飲食，飲水請至一樓休息區。", "metadata":{"chunk_id":"food", "source":"場地須知"}}
+]

@@ -1,21 +1,24 @@
-import os
+from __future__ import annotations
+
+import hashlib
 import json
-from typing import List, Dict, Any
-from datetime import datetime
+import math
+import os
 import re
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Dict, List
 
-import torch
-from langchain_community.vectorstores import Chroma
-from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_huggingface.llms import HuggingFacePipeline
-from langchain.schema import Document, StrOutputParser
-from langchain.prompts import ChatPromptTemplate
-from transformers import AutoTokenizer, AutoModelForCausalLM, pipeline
-from sentence_transformers import CrossEncoder
+if TYPE_CHECKING:
+    from langchain_community.embeddings import HuggingFaceEmbeddings
+    from langchain_community.llms.huggingface_pipeline import HuggingFacePipeline
+    from langchain_community.vectorstores import Chroma
+    from sentence_transformers import CrossEncoder
 
-import warnings
-warnings.filterwarnings("ignore", category=FutureWarning)
-warnings.filterwarnings("ignore", category=DeprecationWarning)
+
+EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
+RERANKER_MODEL = "BAAI/bge-reranker-base"
+EMBEDDING_MAX_LENGTH = 512
+
 
 # --- Metadata 處理函式 ---
 def _flatten_value(v: Any) -> Any:
@@ -37,7 +40,8 @@ def process_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
     if not metadata:
         return processed_meta
     for k, v in metadata.items():
-        processed_meta[k] = _flatten_value(v)
+        if v is not None:
+            processed_meta[k] = _flatten_value(v)
     return processed_meta
 
 # --- 1. 從目錄載入 Chunks ---
@@ -62,7 +66,7 @@ def load_chunks_from_directories(directory_paths: List[str]) -> List[Dict[str, A
 
         print(f"  - 正在處理目錄: '{directory_path}'")
         files_found = 0
-        for filename in os.listdir(directory_path):
+        for filename in sorted(os.listdir(directory_path)):
             if filename.endswith('.json'):
                 files_found += 1
                 file_path = os.path.join(directory_path, filename)
@@ -81,10 +85,11 @@ def load_chunks_from_directories(directory_paths: List[str]) -> List[Dict[str, A
 
 # --- 2. 初始化 Hugging Face 模型 ---
 def initialize_embedding_model(model_name: str, max_length: int) -> HuggingFaceEmbeddings:
-    # print(f"正在初始化嵌入模型: '{model_name}'...")
+    import torch
+    from langchain_community.embeddings import HuggingFaceEmbeddings
+
     device = "mps" if torch.backends.mps.is_available() else "cpu"
-    model_kwargs = {'device': device,  
-                    "trust_remote_code": True}
+    model_kwargs = {"device": device}
     encode_kwargs = {'normalize_embeddings': True}
     embeddings = HuggingFaceEmbeddings(
         model_name=model_name,
@@ -96,13 +101,11 @@ def initialize_embedding_model(model_name: str, max_length: int) -> HuggingFaceE
     return embeddings
 
 def initialize_llm_model(model_name: str) -> HuggingFacePipeline:
-    # print(f"正在從 Hugging Face Hub 載入生成式 LLM: '{model_name}'...")
-    tokenizer = AutoTokenizer.from_pretrained(model_name, 
-                                              trust_remote_code=True,)
-    model = AutoModelForCausalLM.from_pretrained(model_name, 
-                                                 torch_dtype="auto",
-                                                 device_map="auto",
-                                                 trust_remote_code=True,)
+    from langchain_community.llms.huggingface_pipeline import HuggingFacePipeline
+    from transformers import AutoTokenizer, AutoModelForCausalLM, pipeline
+
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype="auto", device_map="auto")
     pipe = pipeline("text-generation", 
                     model=model, 
                     tokenizer=tokenizer, 
@@ -126,18 +129,13 @@ def create_or_load_chroma_vectorstore(
     如果 Chroma 向量儲存庫已存在，則從本地載入；
     否則，創建一個新的（使用 Cosine Similarity）並保存到本地。
     """
-    documents = [
-        Document(
-            page_content=chunk.get('content', ''),
-            metadata=process_metadata(chunk.get('metadata', {}))
-        )
-        for chunk in chunks
-    ]
-    if not documents:
-        print("錯誤：沒有可用的文件來創建或更新向量儲存庫。")
-        return None
+    from langchain_community.vectorstores import Chroma
+    from langchain_core.documents import Document
 
-    if os.path.exists(persist_directory):
+    if not chunks:
+        raise ValueError("沒有可用的文件來建立向量儲存庫。")
+
+    if os.path.isfile(os.path.join(persist_directory, "chroma.sqlite3")):
         # print(f"從 '{persist_directory}' 載入已存在的 Chroma 向量儲存庫...")
         vectorstore = Chroma(
             persist_directory=persist_directory,
@@ -148,7 +146,10 @@ def create_or_load_chroma_vectorstore(
     
     print(f"向量儲存庫不存在於 '{persist_directory}'，正在創建新的儲存庫...")
     
-    # 在創建時透過 collection_metadata 指定空間度量為 "cosine"
+    documents = [
+        Document(page_content=chunk["content"], metadata=process_metadata(chunk.get("metadata", {})))
+        for chunk in chunks
+    ]
     vectorstore = Chroma.from_documents(
         documents=documents,
         embedding=embedding_model,
@@ -157,6 +158,27 @@ def create_or_load_chroma_vectorstore(
     )
     # print(f"新的 Chroma 向量儲存庫已成功創建 (使用 Cosine Similarity) 並保存至 '{persist_directory}'。\n")
     return vectorstore
+
+def index_directory(chunks: List[Dict[str, Any]]) -> str:
+    """Keep separate corpora and embedding configurations out of each other's indexes."""
+    digest = hashlib.sha256()
+    for entry in [EMBEDDING_MODEL, EMBEDDING_MAX_LENGTH, *chunks]:
+        digest.update(json.dumps(entry, sort_keys=True, ensure_ascii=False).encode())
+        digest.update(b"\n")
+    return f"./chroma_store_{EMBEDDING_MODEL.split('/')[-1]}_{digest.hexdigest()[:16]}"
+
+
+def load_index(directory: str | None = None) -> Chroma:
+    default = "./chunkFile_SecLevel_split_v2"
+    if not os.path.isdir(default):
+        default = "./chunkFile_SecLevel_split"
+    directory = directory or os.environ.get("RAG_CHUNKS_DIR", default)
+    chunks = load_chunks_from_directories([directory])
+    if not chunks:
+        raise ValueError(f"No JSON chunks in {directory}. Try RAG_CHUNKS_DIR=examples/chunks")
+    model = initialize_embedding_model(EMBEDDING_MODEL, EMBEDDING_MAX_LENGTH)
+    return create_or_load_chroma_vectorstore(index_directory(chunks), chunks, model)
+
 
 # --- 4. 【檢索並儲存結果】 ---
 def retrieve_basic(
@@ -167,14 +189,15 @@ def retrieve_basic(
     """
     執行基礎的相似度搜尋，並回傳格式化後的結果字典。
     """
-    # print(f"正在執行基礎檢索: '{query}' (Top {k})")
+    if k < 1:
+        raise ValueError("k must be positive")
     results_with_scores = vectorstore.similarity_search_with_score(query, k=k)
 
     results_list = []
     for i, (doc, score) in enumerate(results_with_scores, 1):
         results_list.append({
             'rank': i,
-            'score_cosine_distance': score,
+            'score_cosine_distance': float(score),
             'content': doc.page_content,
             'metadata': doc.metadata
         })
@@ -197,9 +220,10 @@ def retrieve_with_rag_fusion(
     """
     執行 'Multi-Query + RAG-Fusion' 流程，並回傳最終結果字典。
     """
-    # --- STAGE 1 & 2: 生成查詢並獨立檢索 (邏輯不變) ---
-    # print("--- [階段 1/3] 開始生成子查詢 ---")
-    template = f"""
+    from langchain_core.output_parsers import StrOutputParser
+    from langchain_core.prompts import ChatPromptTemplate
+
+    template = """
     你是一位「換句話說的高手」，擅長將原始查詢用不同角度與語意改寫成多個查詢，提升檢索多樣性與召回效果。
 
     ***請遵守以下規則：***
@@ -215,9 +239,6 @@ def retrieve_with_rag_fusion(
     sub_queries = generate_queries_chain.invoke({"query": query})
     postprocess_sub_queries = [re.sub(r'^\d+\. ', '', sq) for sq in sub_queries[:5]]
     postprocess_sub_queries.append(query)
-    # print("成功生成以下子查詢:")
-    for q in postprocess_sub_queries:
-        print(f"{q}")
 
     # print("\n--- [階段 2/3] 開始對每個子查詢進行獨立檢索 ---")
     all_results = [vectorstore.similarity_search(q, k=k_retrieval) for q in postprocess_sub_queries]
@@ -275,41 +296,22 @@ def rerank_with_cross_encoder(
     Returns:
         一個包含重排後結果的新字典。
     """
-    # print("\n--- [精排階段] 開始執行 Cross-Encoder 重排 ---")
-    
-    candidate_docs = retrieved_data.get('results', [])
-    if not candidate_docs:
-        # print("沒有候選文件可供重排。")
-        return retrieved_data
+    if top_n_final < 1:
+        raise ValueError("top_n_final must be positive")
+    candidates = retrieved_data["results"]
+    pairs = [[query, doc["content"]] for doc in candidates]
+    scores = [float(score) for score in reranker.predict(pairs)] if pairs else []
+    if len(scores) != len(candidates) or not all(map(math.isfinite, scores)):
+        raise ValueError("Expected one finite rerank score per candidate")
 
-    # 準備 Cross-Encoder 的輸入
-    reranker_inputs = [[query, doc['content']] for doc in candidate_docs]
-    
-    # 預測相關度分數
-    scores = reranker.predict(reranker_inputs)
-    
-    # 將分數加入到文件中
-    for doc, score in zip(candidate_docs, scores):
-        doc['rerank_score'] = float(score)
+    ranked = [{**doc, "rerank_score": score} for doc, score in zip(candidates, scores)]
+    ranked.sort(key=lambda item: item["rerank_score"], reverse=True)
+    results = [
+        {**doc, "final_rank": rank}
+        for rank, doc in enumerate(ranked[:top_n_final], 1)
+    ]
+    return {**retrieved_data, "results": results, "top_k_requested": top_n_final}
 
-    # 根據 rerank_score 進行降序排序
-    sorted_candidates = sorted(candidate_docs, key=lambda x: x['rerank_score'], reverse=True)
-    
-    # 選取最終的 Top-N 結果
-    final_results = sorted_candidates[:top_n_final]
-
-    # 更新排名
-    for i, doc in enumerate(final_results, 1):
-        doc['final_rank'] = i
-    
-    # print(f"重排完成，已選出 Top {len(final_results)} 份最相關文件。")
-
-    # 建立一個新的結果字典並回傳
-    reranked_data = retrieved_data.copy()
-    reranked_data['results'] = final_results
-    reranked_data['top_k_requested'] = top_n_final
-    
-    return reranked_data
 
 def save_retrieval_results(
     data_to_save: Dict[str, Any],
@@ -343,16 +345,9 @@ def save_retrieval_results(
 # --- 主程式執行流程 ---
 if __name__ == "__main__":
     # --- 參數設定 ---
-    CHUNK_DIRECTORIES = [
-        # "./chunkFile_DocLevel",
-        # "./chunkFile_SecLevel",
-        "./chunkFile_SecLevel_split"
-    ]
-    EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
-    EMBEDDING_MAX_LENGTH = 512
-    PERSIST_DIRECTORY = f"./chroma_store_{EMBEDDING_MODEL.split('/')[1]}"
+    from sentence_transformers import CrossEncoder
+
     LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
-    RERANKER_MODEL = "BAAI/bge-reranker-base"
     WITH_RAG_FUSION = False
     RERANK = True
 
@@ -365,16 +360,8 @@ if __name__ == "__main__":
     output_filename = f"retrieval_results_{timestamp}.json"
 
     # --- 載入/創建向量儲存庫 ---
-    chunks = load_chunks_from_directories(CHUNK_DIRECTORIES)
-    embedding_model = initialize_embedding_model(EMBEDDING_MODEL, EMBEDDING_MAX_LENGTH)
-    vectorstore = create_or_load_chroma_vectorstore(
-        persist_directory=PERSIST_DIRECTORY,
-        chunks=chunks,
-        embedding_model=embedding_model
-    )
+    vectorstore = load_index()
 
-    llm = initialize_llm_model(LLM_MODEL)
-    
     if RERANK:
         # print(f"正在初始化 Reranker 模型: '{RERANKER_MODEL}'...")
         reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
@@ -389,7 +376,7 @@ if __name__ == "__main__":
         retrieved_data = retrieve_with_rag_fusion(
             query=user_query,
             vectorstore=vectorstore,
-            llm=llm,
+            llm=initialize_llm_model(LLM_MODEL),
             k_retrieval=BASE_RETRIEVAL_K,
             top_n_final=TOP_K_FINAL
         )

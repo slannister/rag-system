@@ -19,14 +19,7 @@ from ragas.metrics import (
     answer_relevancy,
 )
 
-import chunks_to_vs
-from qa_chat import (
-    CustomRerankRetriever,
-    build_chain,
-    build_llm, 
-)
-
-from sentence_transformers import CrossEncoder
+from qa_chat import build_chain, build_llm, build_retriever
 
 # 建立 xAI 客戶端
 client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL"), api_key=os.getenv("OPENAI_API_KEY"))
@@ -84,36 +77,9 @@ def main():
 
     # 3) 初始化你的 RAG（生成答案仍用你原先的模型）
     print("\n--- 初始化 RAG 系統 ---")
-    CHUNK_DIRECTORIES = ["./chunkFile_SecLevel_split"]  # 如果需要可用於重建向量庫
-    EMBEDDING_MODEL = "intfloat/multilingual-e5-large-instruct"
-    PERSIST_DIRECTORY = f"./chroma_store_{EMBEDDING_MODEL.split('/')[1]}"
-    GENERATOR_LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
-    RERANKER_MODEL = "BAAI/bge-reranker-base"
-    BASE_RETRIEVAL_K = 200
-    FINAL_TOP_N = 5
-
-    chunks = chunks_to_vs.load_chunks_from_directories(CHUNK_DIRECTORIES)
-
-    # 與檢索一致的 embedding（也會提供給 Ragas 用）
-    embedding_model = chunks_to_vs.initialize_embedding_model(EMBEDDING_MODEL, 512)
-
-    vectorstore = chunks_to_vs.create_or_load_chroma_vectorstore(
-        persist_directory=PERSIST_DIRECTORY,
-        chunks=chunks,
-        embedding_model=embedding_model,
-    )
-
-    reranker_model = CrossEncoder(RERANKER_MODEL, max_length=512)
-
-    custom_retriever = CustomRerankRetriever(
-        vectorstore=vectorstore,
-        reranker=reranker_model,
-        base_retrieval_k=BASE_RETRIEVAL_K,
-        final_top_n=FINAL_TOP_N,
-    )
-
-    generator_llm = build_llm(GENERATOR_LLM_MODEL)
-    chain = build_chain(custom_retriever, generator_llm)
+    custom_retriever = build_retriever()
+    embedding_model = custom_retriever.vectorstore.embeddings
+    chain = build_chain(custom_retriever, build_llm(), with_sources=True)
     print("RAG 初始化完成。")
 
     # 4) 逐題生成 answer 與 contexts
@@ -122,11 +88,9 @@ def main():
     for item in tqdm(golden_dataset_raw, desc="生成答案與上下文"):
         q = item["question"]
 
-        docs = custom_retriever.get_relevant_documents(q)
-        contexts = [d.page_content for d in docs]
-
         response = chain.invoke({"question": q, "chat_history": ""})
-        answer = cc_s2tw.convert(str(response).strip())
+        contexts = [d.page_content for d in response["documents"]]
+        answer = cc_s2tw.convert(response["answer"].strip())
 
         records.append({
             "question": q,
