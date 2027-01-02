@@ -4,6 +4,29 @@ Ask a question in Chinese and inspect the exact passages behind each result. The
 
 繁體中文文件問答系統。先試著問「研究室要提前多久預約？」。點選「核對原文」查看來源與段落編號。啟用本機模型後，可在同一個對話中追問，並逐則核對回答。
 
+## Try it in 30 seconds
+
+[Download the standalone demo](demo/index.html) using GitHub's Download raw file button, then open the HTML in a browser. No account, Python service or model is required.
+
+點選「研究室要提前多久預約？」核對「場地須知」的原文，再選擇自己的 TXT 或 Markdown 文件，輸入文件裡的關鍵字。切換文件或重新整理會清空對話。
+
+The browser reader accepts one UTF-8 text or Markdown file up to 256 KiB. It splits nonempty lines into numbered passages and returns up to three matches using character pairs and words. It never sends the chosen file or its queries to the Python API. The browser demo shows excerpts. Use the separate neural mode below for generated answers. The evaluation scores below apply to the Python fixture only.
+
+```mermaid
+flowchart TD
+    A[React reader] --> B[Private file or browser demo]
+    A --> C[Python API]
+    B --> D[Local matching]
+    C --> E[Offline library]
+    C --> F[Chroma and reranker]
+    F --> G[Qwen]
+    D --> H[Reader with sources]
+    E --> H
+    G --> H
+```
+
+Recreate the portable version with `cd web && node scripts/build-demo.mjs` after installing the frontend. The build script uses esbuild 0.28.1 through npx. Run `node --test tests/reader.test.mjs` from the project root with Node.js 24.
+
 ## Start the web app
 
 Use Python 3.11 or later for the API. The default demo uses only the standard library and eight fictional library policies. It needs no credentials or model weights.

@@ -151,3 +151,8 @@ footer span { color: var(--muted); font: 13px/1.65 system-ui; }
   main { padding-block: 28px; }
   footer span { text-align: right; }
 }
+.collection { display: flex; flex-wrap: wrap; gap: 9px 16px; margin-top: 18px; font-size: 14px; }
+.collection small { color: var(--muted); flex-basis: 100%; font-size: 13px; }
+.collection + form { margin-top: 15px; }
+.returnSample { color: var(--pine); text-decoration: underline; text-underline-offset: 4px; }
+.passages li:first-child .reference b { color: var(--clay); }

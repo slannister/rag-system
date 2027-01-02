@@ -3,12 +3,22 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-type Mode = "offline" | "neural";
-type Passage = { id: string; source: string; text: string };
+import library from "../../examples/chunks/library.json";
+import { findPassages, splitDocument, type Passage } from "./reader";
+
+const portable = process.env.NEXT_PUBLIC_PORTABLE === "1";
+type Mode = "offline" | "neural" | "browser" | "file";
 type Service = { mode: Mode; preview: Passage[] };
 type Reply = { mode: Mode; answer: string | null; sources: Passage[] };
 type Turn = Reply & { question: string };
 type Chat = { turns: Turn[]; draft: string };
+
+const collection: Service = {
+  mode: "browser",
+  preview: library.map(({ content, metadata }) => ({
+    id: metadata.chunk_id, text: content, source: metadata.source,
+  })),
+};
 
 const examples = [
   "研究室要提前多久預約？",
@@ -35,9 +45,9 @@ function Evidence({ service, turn }: { service: Service | null; turn?: Turn }) {
         <span>{turn ? "EVIDENCE" : "COLLECTION"}</span>
         <span>{String(rows.length).padStart(2, "0")} 段</span>
       </div>
-      <h2>{turn ? "檢索原文" : service?.mode === "offline" ? "圖書館範例集" : "文件來源"}</h2>
-      <p className="aside-note">{turn ? turn.question : service?.mode === "offline"
-        ? "以下為示範用的虛構館規。" : "送出問題後，可在這裡核對相關段落。"}</p>
+      <h2>{turn ? "檢索原文" : service?.mode === "file" ? "我的文件" : service?.mode === "neural" ? "文件來源" : "圖書館範例集"}</h2>
+      <p className="aside-note">{turn ? turn.question : service?.mode === "file" ? "依文件順序編號，搜尋後可核對段落。" : service?.mode === "neural"
+        ? "送出問題後，可在這裡核對相關段落。" : "以下為示範用的虛構館規。"}</p>
       {!rows.length && turn && <p>這次沒有找到相符的段落。</p>}
       <ol className="passages">
         {rows.map((row, i) => (
@@ -55,7 +65,10 @@ function Evidence({ service, turn }: { service: Service | null; turn?: Turn }) {
 }
 
 export default function Home() {
-  const [service, setService] = useState<Service | null>(null);
+  const [backend, setBackend] = useState<Service | null>(portable ? collection : null);
+  const [documentRows, setDocumentRows] = useState<Passage[] | null>(null);
+  const service: Service | null = documentRows ? { mode: "file", preview: documentRows } : backend;
+  const filePicker = useRef<HTMLInputElement>(null);
   const [issue, setIssue] = useState("");
   const [chats, setChats] = useState<Chat[]>([emptyChat()]);
   const [active, setActive] = useState(0);
@@ -63,21 +76,42 @@ export default function Home() {
   const [pending, setPending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const chat = chats[active];
-  const offline = service?.mode === "offline";
+  const offline = service?.mode !== "neural";
+
+  function useCollection(rows: Passage[] | null) {
+    setDocumentRows(rows);
+    setChats([emptyChat()]);
+    setActive(0);
+    setSelected(-1);
+    setIssue("");
+  }
+
+  async function readFile(file: File) {
+    setPending(true);
+    try {
+      if (!/\.(txt|md)$/i.test(file.name) || file.size > 256 * 1024) {
+        throw new Error("請選擇 256 KB 以內的 TXT 或 Markdown 文件。");
+      }
+      useCollection(splitDocument(file.name, await file.text()));
+    } catch (error) {
+      setIssue(error instanceof Error ? error.message : "檔案讀取失敗，請重新選擇。");
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function connect() {
     setIssue("");
     try {
       const response = await fetch("/api/status", { cache: "no-store" });
       if (!response.ok) throw new Error();
-      setService(await response.json());
+      setBackend(await response.json());
     } catch {
-      setService(null);
-      setIssue("無法連線。請先啟動 Python 文件服務，再重新連線。");
+      setBackend(collection);
     }
   }
 
-  useEffect(() => { void connect(); }, []);
+  useEffect(() => { if (!portable) void connect(); }, []);
 
   function replaceChat(updated: Chat) {
     setChats(current => current.map((item, i) => i === active ? updated : item));
@@ -110,14 +144,19 @@ export default function Home() {
       .slice(-4)
       .map(turn => ({ question: turn.question, answer: turn.answer?.slice(0, 4096) }));
     try {
-      const response = await fetch("/api/ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, history: offline ? [] : history }),
-      });
-      if (!response.ok) throw new Error();
-      const result: Reply = await response.json();
-      if (service.mode !== result.mode) throw new Error();
+      let result: Reply;
+      if (service.mode === "browser" || service.mode === "file") {
+        result = { mode: service.mode, answer: null, sources: findPassages(question, service.preview) };
+      } else {
+        const response = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question, history: offline ? [] : history }),
+        });
+        if (!response.ok) throw new Error();
+        result = await response.json();
+        if (service.mode !== result.mode) throw new Error();
+      }
       replaceChat({ draft: "", turns: [...chat.turns, { question, ...result }] });
       setSelected(chat.turns.length);
     } catch {
@@ -156,17 +195,30 @@ export default function Home() {
           <div className="eyebrow">
             <span className="section-label">DOCUMENT QA</span>
             <span className={service ? "mode on" : "mode"} role="status">
-              {service ? offline ? "離線檢索" : "本機模型" : issue ? "尚未連線" : "連線中"}
+              {service ? service.mode === "file" ? "私人文件" : service.mode === "browser" ? "瀏覽器檢索" : offline ? "離線檢索" : "本機模型" : issue ? "尚未連線" : "連線中"}
             </span>
           </div>
           <h1>從文件裡<br />找到<span>線索。</span></h1>
           <p className="intro">{service
-            ? offline ? "試著查詢館規。離線模式只會列出相符的原文，不會生成回答。"
+            ? offline ? "輸入關鍵字找出相關原文。示範模式直接摘錄文件，不會生成回答。"
               : "向本機模型提問，並對照它讀過的原文。"
             : "在這裡查詢文件，逐段核對每次檢索的結果。"}</p>
+          <div className="collection">
+            <input ref={filePicker} type="file" hidden accept=".txt,.md" onChange={e => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void readFile(file);
+            }} />
+            <button className="new" onClick={() => filePicker.current?.click()} disabled={pending}>
+              {documentRows ? "更換文件" : "＋ 選擇文件"}
+            </button>
+            {documentRows && <button className="returnSample" disabled={pending}
+              onClick={() => useCollection(null)}>移除並返回{backend?.mode === "neural" ? "模型" : "範例"}</button>}
+            <small>{documentRows ? documentRows[0].source : "TXT / MD · 最大 256 KB"}　只在本頁讀取，切換文件會清空對話。</small>
+          </div>
           <form onSubmit={submit}>
             <textarea id="question" ref={input} aria-label="輸入問題" maxLength={1000}
-              placeholder={offline ? "閉館後在哪裡還書？" : "輸入想查詢的問題…"}
+              placeholder={documentRows ? "輸入文件中的詞語…" : offline ? "閉館後在哪裡還書？" : "輸入想查詢的問題…"}
               value={chat.draft} disabled={pending}
               onChange={event => replaceChat({ ...chat, draft: event.target.value })}
               onKeyDown={event => {
@@ -183,9 +235,9 @@ export default function Home() {
             </div>
           </form>
           {issue && <div className="issue" role="alert">
-            <span>{issue}</span><button onClick={connect} disabled={pending}>重新連線</button>
+            <span>{issue}</span><button onClick={() => setIssue("")}>關閉</button>
           </div>}
-          {!chat.turns.length && offline && (
+          {!chat.turns.length && service && offline && !documentRows && (
             <div className="examples">
               <h3>試試這些問題</h3>
               {examples.map(example => <button key={example} onClick={() => ask(example)} disabled={pending}>
